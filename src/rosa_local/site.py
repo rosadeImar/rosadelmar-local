@@ -45,14 +45,14 @@ RELAY = "wss://relay.rosadelmar.com"
 # it is built into. A release is a version: a change a computer must take
 # names a new one, and a build of the same version from a later commit is the same release to a
 # computer that holds it, which its package's SHA-256 alone tells apart.
-VERSION = "1.6.6"
+VERSION = "1.6.7"
 # How rosa-local names itself to the website and the relay, which hold its version against
 # `min_version` too: the relay refuses a computer below it as `outdated`.
 USER_AGENT = f"rosa-local/{VERSION}"
 # Where the document is, at the website's origin.
 WELL_KNOWN = "/.well-known/rosa-local.json"
 # The domains whose hosts a redirect of the document may lead to, each itself or a host under it.
-ALLOWED = ("rosadelmar.com", "rosadelmar.org")
+ALLOWED = ("rosadelmar.com",)
 # Where the last good document is kept, beside the computer's key (`rosa_local.pair.KEY`).
 KEPT = Path("~/.config/rosa-local/site.json")
 _SECONDS = 15
@@ -117,10 +117,10 @@ class Document:
 def reinstall(page: str = ORIGIN) -> str:
     """The one line that lays the newest rosadelmar on this computer from the website at ``page``
     and sets it up again, keeping the key it keeps and so its pairing (the website's install
-    script, ``--update``): what puts right a rosa-local the relay refuses as outdated where its own
-    update cannot, the release the website names being signed by no key it carries. It is the same
-    line whatever the version, so an older rosa-local says it and the website shows it."""
-    return f"curl -fsSL {page.rstrip('/')}/install.sh | sh -s -- --update"
+    script, with no option): what puts right a rosa-local the relay refuses as outdated where its
+    own update cannot, the release the website names being signed by no key it carries. It is the
+    same line whatever the version, so an older rosa-local says it and the website shows it."""
+    return f"curl -fsSL {page.rstrip('/')}/install.sh | sh"
 
 
 def newer(version: str, than: str = VERSION) -> bool:

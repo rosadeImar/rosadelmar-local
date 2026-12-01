@@ -23,6 +23,9 @@
         the site's `computer` tool, as any tool
     rosadelmar update [--now] [on|off]
         lay the newer release of this command, which our release key signed
+    rosadelmar --version
+        the release this computer's service serves: after an update, the one on trial, with the
+        kept one beside it on stderr until the one on trial keeps itself
     rosadelmar uninstall [--all]
         this command and its service gone from this computer and from each agent here, its key and
         sign-in revoked; --all also the runs' folders and the service's own
@@ -32,7 +35,8 @@ labs of their runs: both are one release, one tar for each platform with its own
 site's one line installs into the person's home (https://app.rosadelmar.com/install.sh) and which
 updates itself (rosa_local.release and rosa_local.update). rosa-local's service runs only once
 `computer setup` turns it on. It loads rosa-local's `site` alone, for its version and the opener its
-key goes by, and the rest of rosa-local only for a `computer` verb of rosa-local's or `update`.
+key goes by, and the rest of rosa-local only for a `computer` verb of rosa-local's, `update` or
+`--version`.
 
 It is one more MCP client of `https://app.rosadelmar.com/mcp`, and nothing else: each call is the
 server's `tools/call`, so what a tool answers, who may read what and how a long answer is cut are
@@ -817,10 +821,28 @@ def uninstall(argv: list[str]) -> int:
     return 0 if all(line.endswith(": done") for line in steps) else 1
 
 
+def version() -> int:
+    """The release this computer's service serves, alone on stdout: the version on trial here,
+    where `rosadelmar update` laid one (`rosa_local.release.trial`), else this command's own. Where
+    the two differ, the kept one, which this command runs until the one on trial keeps itself, is
+    said beside it on stderr. A command run from a checkout, no release laid, says its own."""
+    from rosa_local import release
+
+    trying = release.trial(release.ROOT) if release.laid() else None
+    served = __version__ if trying is None else trying[0]
+    print(served)
+    if served != __version__:
+        print(
+            f"rosadelmar: {served} is on trial, which this computer's service serves; "
+            f"{__version__} is kept, which this command runs until {served} keeps itself",
+            file=sys.stderr,
+        )
+    return 0
+
+
 def main(argv: list[str]) -> int:
     if argv[:1] == ["--version"]:
-        print(__version__)
-        return 0
+        return version()
     if not argv or argv[0] in {"-h", "--help", "help"}:
         print(__doc__)
         print(f"This is rosadelmar {__version__}.")

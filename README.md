@@ -9,10 +9,16 @@ library, at the versions and hashes the release carries.
 A lab on your computer is your own agent running as you, with your access: read `SECURITY.md`
 before you serve labs.
 
-The only install is the one line the site gives you once you are signed in (Settings, Connections,
-Set up a computer). It downloads a signed release, checks it by its SHA-256 and lays it in your
-home. Its service then updates itself to each release we sign, unless you turn that off
-(`rosadelmar update off`).
+Install it and set your computer up with one line:
+
+    curl -fsSL https://app.rosadelmar.com/install.sh | sh
+
+The script is `install.sh` here. It downloads the release the site names, checks it by its SHA-256,
+lays it in your home and runs `rosadelmar computer setup`, which pairs the computer to your account
+by one approval in your browser and turns its service on. Signed in to the site, Settings,
+Connections, Set up a computer gives the same line with a setup code, which pairs with no approval.
+The service then updates itself to each release we sign, unless you turn that off (`rosadelmar
+update off`), and the same line puts right a computer its own update cannot.
 
 ## Reading what you installed
 
