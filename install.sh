@@ -1,6 +1,6 @@
 #!/bin/sh
 # Install rosadelmar, the command your agent reaches the website by and whose service lets your own
-# Codex or Claude Code work as the labs of your runs (rosa-local, inside it), into your home, with no
+# Codex or Claude Code work as the agents of your runs (rosa-local, inside it), into your home, with no
 # root, on a Mac on Apple silicon or on Linux on x86-64 or ARM64, and set this computer up. The
 # website serves this file at its origin (/install.sh):
 #

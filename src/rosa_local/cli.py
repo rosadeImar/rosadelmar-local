@@ -4,8 +4,8 @@ Mac and on Linux:
 - ``rosa-local setup [--code CODE] [--name NAME] [--wait SECONDS] [--json]``: pairs the computer
   where it keeps no key, by the setup ``CODE`` the website's line carries where it has one and that
   code may pair (``pair.redeem``, no approval), else by its person's one browser step (``rosa-local
-  pair``); where it keeps no file of setups, says the sign-in of each default setup whose folder
-  holds no login or one that has ended (``sign_in``: its harness's own, which its person runs);
+  pair``); says the sign-in of each program whose own folder holds no login or one that has ended
+  (``sign_in``: its harness's own, which its person runs);
   serves as its person's service from its folders (``rosa-local service on``); and reads the doctor
   while it fails on what passes by itself (the service starting, the relay out of reach) until
   ``--wait`` has gone, exiting with its code. It reads no stdin, which under ``curl | sh`` is the
@@ -27,8 +27,8 @@ Mac and on Linux:
 - ``rosa-local doctor``, ``rosa-local pair`` and ``rosa-local service on|off|status``: each its
   module's (``rosa_local.doctor``, ``rosa_local.pair``, ``rosa_local.service``), with its words.
 
-Its folders are the service's unless named (``rosa_local.service.ROOT``, ``CACHE``), its default
-setups ``rosa_local.setups.defaults``'s, and its key is ``rosa_local.pair.KEY``.
+Its folders are the service's unless named (``rosa_local.service.ROOT``, ``CACHE``), its setups
+``rosa_local.setups.defaults``'s, and its key is ``rosa_local.pair.KEY``.
 """
 
 from __future__ import annotations
@@ -84,16 +84,15 @@ def paired(name: str, code: str | None, as_json: bool) -> Path:
 
 def setup(arguments: argparse.Namespace) -> int:
     """Pair where no key is kept, by the setup code where one is given and it may pair, say the
-    sign-in of the default setups that need it, serve, and the doctor's code once it passes or the
-    wait ends; each step said as it begins."""
+    sign-in of the programs that need it, serve, and the doctor's code once it passes or the wait
+    ends; each step said as it begins."""
     key = paired(arguments.name, arguments.code, arguments.json)
     folders = [Path(folder).expanduser().resolve() for folder in arguments.folders]
     for folder in folders:
         folder.mkdir(parents=True, exist_ok=True)
     home = setups.HOME.expanduser()
-    if not setups.at(key).exists():
-        for row in setups.defaults(home):
-            sign_in(row)
+    for row in setups.defaults(home):
+        sign_in(row)
     _step(arguments.json, "service", "turning this computer's service on")
     service.on(service.arguments(*folders, key.resolve()))
     _step(arguments.json, "doctor", f"reading the doctor, for up to {arguments.wait:g} seconds")
@@ -188,20 +187,20 @@ def updated(arguments: argparse.Namespace) -> int:
         if update.off(key):
             print(
                 f"rosadelmar: {said} is laid, but this computer's service updates itself: off, so "
-                "it does not try it: `rosadelmar update on` lets it, once no lab is mid-turn, or "
+                "it does not try it: `rosadelmar update on` lets it, once no agent is mid-turn, or "
                 "`rosadelmar update --now` tries it now"
             )
             return 0
         print(
             f"rosadelmar: {said} is laid: this computer's service starts no new turn for up to "
-            f"{update.HOLD_SECONDS / 60:g} minutes and tries it once no lab is mid-turn, keeping "
+            f"{update.HOLD_SECONDS / 60:g} minutes and tries it once no agent is mid-turn, keeping "
             "it once it has connected and its doctor gets as far as before (`rosadelmar update "
             "--now` tries it now, cutting the turns under way)"
         )
         return 0
     mid = host.turning(service.served().expanduser() / host.SERVING) if running else 0
     if mid:
-        print(f"rosadelmar update: {mid} lab(s) mid-turn here, each told its turn was cut")
+        print(f"rosadelmar update: {mid} agent(s) mid-turn here, each told its turn was cut")
     if (reach := doctor.measured(key, setups.HOME.expanduser())) is None:
         print(
             "rosadelmar update: the doctor could not read this computer now (the relay out of "
@@ -262,7 +261,7 @@ def main(argv: list[str] | None = None, prog: str = "rosa-local") -> None:
         VERBS[given[0]](given[1:])
         return
     parser = argparse.ArgumentParser(
-        prog=prog, description="One command for a computer that serves its runs' labs."
+        prog=prog, description="One command for a computer that serves its runs' agents."
     )
     verbs = parser.add_subparsers(dest="verb", required=True, metavar="VERB")
     made = verbs.add_parser("setup", help="pair this computer, serve, and wait for the doctor")
@@ -284,9 +283,9 @@ def main(argv: list[str] | None = None, prog: str = "rosa-local") -> None:
     stands.add_argument("--json", action="store_true", help="one JSON object, for an agent")
     updating = verbs.add_parser(
         "update",
-        help="lay the newer release, for the host to try once no lab is mid-turn, or turn the "
+        help="lay the newer release, for the host to try once no agent is mid-turn, or turn the "
         "host's own updates on|off",
-        description="Lay the newer release this computer takes, for its host to try once no lab "
+        description="Lay the newer release this computer takes, for its host to try once no agent "
         "is mid-turn, starting no new turn meanwhile; or at once with --now, or where its service "
         "is stopped. on|off turns the host's own updates on or off.",
     )
@@ -294,7 +293,7 @@ def main(argv: list[str] | None = None, prog: str = "rosa-local") -> None:
     updating.add_argument(
         "--now",
         action="store_true",
-        help="try it now, cutting every turn under way, whose lab is told so",
+        help="try it now, cutting every turn under way, whose agent is told so",
     )
     updating.set_defaults(json=False)
     for name in VERBS:

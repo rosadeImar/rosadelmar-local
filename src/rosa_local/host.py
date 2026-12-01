@@ -2,10 +2,10 @@
 (``--carriage``).
 
 ``serve`` lays the folders ``open`` names under this computer's ``root``, around what it holds of
-them, and opens the session from its document, with this computer's provider or on one of its
-setups (``rosa_local.setups``): the one the session names, else the one named for its program, whose
-folder holds that program's login (by default the program's own, ``~/.codex``, ``~/.claude``, or
-``rosa_local.setups.defaults``), and a socket of its
+them, and opens the session from its document, at the model and effort it names, with this
+computer's provider or on one of its setups (``rosa_local.setups``): the one the session names, else
+the one named for its program, whose folder holds that program's login (on a person's computer the
+program's own, ``~/.codex``, ``~/.claude``: ``rosa_local.setups.defaults``), and a socket of its
 own, a bridge that
 carries each connection to our end's socket, which its lab's verbs, its Git and its client (or a
 look's grader) reach. A lab our end sends unwalled (``Lab.walled`` false), a person's, has no
@@ -61,8 +61,8 @@ folder sets it up, given its charter and brief as its first message
 (``_spoken``), and that end's sessions it never wakes are served.
 Each run's sessions' folders are under ``ROOT/RUN``, its labs on its setups' folders, and what it
 fetches in its cache (``--cache``, ``ROOT/.cache`` unless given, which every run of the computer
-shares). Its setups are the file beside its key (``rosa_local.setups.at``), else the default rows
-(``rosa_local.setups.defaults``), read again at each list; it says the ones it
+shares). Its setups are the default rows, one for each program (``rosa_local.setups.defaults``),
+and never a file of its person's (``rosa_local.setups.at``, retired); it says the ones it
 offers, which of them it can run a lab on now and why not each other, and that it holds its labs in
 no room of ours (``rosa_local.setups.word``), on each run's connection, or once up its one
 connection, as each opens and again as they change. The key is the one the website gave the computer
@@ -1034,7 +1034,8 @@ async def serve(
 ) -> None:
     """Run the one session our end opens on ``frames``, under ``root``, to its end: on the login
     in the folder of the one of this computer's setups, ``rows``, it names (its document's
-    ``setup``), else of the one named for its program (``rosa_local.setups.chosen``); with none, in
+    ``setup``), else of the one named for its program (``rosa_local.setups.chosen``), at the model
+    and effort its session names, none where it names none, which no setup overrides; with none, in
     a home of its own, as a session on the run's machine runs. What our end lays by its
     link, the task's image among it, is fetched into this computer's
     ``cache`` (``Cache``), ``ROOT/.cache`` unless given, and laid from it. A failure of its own
@@ -1669,23 +1670,11 @@ async def _serving(arguments: argparse.Namespace, trying: Path | None = None) ->
     # When the hold of new turns for a newer release lapses, and the version whose hold lapsed,
     # which is tried at the next moment no session is mid-turn without holding them again first.
     held_until, lapsed = 0.0, None
-    # What it last said of its setups and of what it can run now, and why its file could not be
-    # read where it last could not. A person's computer holds its labs in no room of ours.
-    arguments.setups, arguments.word, unread = (), None, None
+    # Its setups, one for each program, and what it last said of them and of what it can run now.
+    # A person's computer holds its labs in no room of ours.
+    arguments.setups, arguments.word = setups.defaults(setups.HOME), None
     try:
         while True:
-            try:
-                arguments.setups = setups.read(setups.at(arguments.token_file))
-            except (OSError, ValueError) as error:
-                if str(error) != unread:
-                    print(
-                        f"rosa-local: its setups stay as they were: {error}",
-                        file=sys.stderr,
-                        flush=True,
-                    )
-                unread = str(error)
-            else:
-                unread = None
             if (now := setups.word(arguments.setups, room=False)) != arguments.word:
                 arguments.word = now
                 if computer is not None:

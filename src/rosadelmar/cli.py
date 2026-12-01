@@ -14,9 +14,9 @@
     rosadelmar TOOL [ARG]… [--NAME VALUE]…
         call one: read runs summary; `rosadelmar TOOL --help` says its arguments
     rosadelmar computer setup [--code CODE]
-        make this computer one that serves your runs' labs: pair it (by the page's setup code where
-        it gave one), say each default setup's sign-in, turn its service on, and add rosadelmar to
-        every agent installed here, as `connect --agent all` does
+        make this computer one that serves your runs' agents: pair it (by the page's setup code
+        where it gave one), say each default setup's sign-in, turn its service on, and add
+        rosadelmar to every agent installed here, as `connect --agent all` does
     rosadelmar computer status | doctor | service on|off|status
         where this computer stands, and its service's own verbs, as `--help` of each says
     rosadelmar computer list | pair --user-code CODE | revoke --id ID
@@ -31,7 +31,7 @@
         sign-in revoked; --all also the runs' folders and the service's own
 
 One command with rosa-local, the program that lets a person's own Codex or Claude Code work as the
-labs of their runs: both are one release, one tar for each platform with its own Python, which the
+agents of their runs: both are one release, one tar for each platform with its own Python, which the
 site's one line installs into the person's home (https://app.rosadelmar.com/install.sh) and which
 updates itself (rosa_local.release and rosa_local.update). rosa-local's service runs only once
 `computer setup` turns it on. It loads rosa-local's `site` alone, for its version and the opener its
@@ -506,7 +506,7 @@ def connect(argv: list[str]) -> int:
     if os.environ.get("CODEX_SANDBOX_NETWORK_DISABLED"):
         raise Refused(
             "Codex's sandbox gives this command no network, and it asks the site who this "
-            "computer's key is: run the same line again outside the sandbox (ask your person to "
+            "computer's key is: run the same line again outside the sandbox (ask the user to "
             "approve that), which also lets it write ~/.codex."
         )
     agents = {"auto": inside(), "all": installed(), "none": []}.get(options.agent, [options.agent])

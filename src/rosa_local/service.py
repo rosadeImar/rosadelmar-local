@@ -18,8 +18,8 @@ version on trial once, so that it updates itself (``rosa_local.update``).
 
 Run as ``rosa-local service on [--root ROOT] [--cache CACHE] [--token-file KEY]``, its folders
 ``ROOT`` and ``CACHE`` unless named, ``rosa-local service off`` and ``rosa-local service status``
-(JSON: ``{"on", "active", "launched"}``). It names no labs home: its labs run on its setups
-(``rosa_local.setups``), the file beside its key, else the default rows.
+(JSON: ``{"on", "active", "launched"}``). It names no labs home: its agents run on its setups,
+one for each program on its own login folder (``rosa_local.setups.defaults``).
 """
 
 from __future__ import annotations

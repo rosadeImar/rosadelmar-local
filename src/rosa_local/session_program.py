@@ -205,10 +205,10 @@ class Session:
     is sent ``retry`` after a turn the provider momentarily refused, and ``restart`` after one its
     person's computer cut by stopping (``rosa_local.host``). A lab starts the one way
     (``one_launch``): it runs its harness as its setup's folder sets it up, at the model and effort
-    its setup names where it names them (``model`` and ``effort`` are None where it does not, and
-    ``harness`` names the program), told its charter and brief as its first message. A session of
-    the run's own (a single-shot one, the oversight's look) starts as its program's ``launch``
-    writes it."""
+    its run gives it, which no setup overrides (``model`` and ``effort``, each None where it gives
+    none, its program then choosing, and ``harness`` naming the program), told its charter and
+    brief as its first message. A session of the run's own (a single-shot one, the oversight's
+    look) starts as its program's ``launch`` writes it."""
 
     directory: Path
     model: str | None
@@ -560,7 +560,7 @@ def proxy_environment() -> dict[str, str]:
 
 def one_launch(session: Session, program: adapter.Adapter) -> tuple[list[str], dict[str, str]]:
     """The one launch of a lab's ``program``: the command its record starts it with, headless and
-    with no approval prompts, at the model and effort its setup names where it names them, its
+    with no approval prompts, at the model and effort its session names where it names them, its
     first word the harness this computer has (``adapter.found``); and the environment it starts
     with, its lab's shell's (``shell``: its commands on its PATH, its task's variables, the
     home whose profile keeps them), its setup's folder named by the harness's own variable

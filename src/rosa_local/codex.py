@@ -487,7 +487,7 @@ def launch(session: Session) -> tuple[list[str], dict[str, str]]:
 def start(model: str | None, effort: str | None, persons: bool) -> tuple[list[str], dict[str, str]]:
     """A lab's one launch of Codex: ``codex exec``, its approvals and its sandbox off, its stream in
     JSON lines, in a folder that need not be a Git repository's, its first message on stdin, at the
-    ``model`` and ``effort`` its setup names where it names them, what its person set up kept out
+    ``model`` and ``effort`` its session names where it names them, what its person set up kept out
     on a folder that is ``persons`` (``IGNORED``); it sets no variable."""
     command = [
         COMMAND,
@@ -1118,7 +1118,7 @@ def _request_differences(captured: list[dict[str, Any]], *, model: str, effort: 
 ADAPTER = Adapter(
     name=NAME,
     command=COMMAND,
-    models=None,
+    prefix=None,
     require_model=require_model,
     launch=launch,
     start=start,

@@ -1,41 +1,42 @@
-"""A computer's setups: what its labs may run on, each a row of one file beside the computer's key
-(``rosa_local.pair.KEY``), ``setups.toml``, whose readers are ``rosa_local.host``, ``rosa-local
-doctor`` and ``rosa-local status``.
+"""A computer's setups: what its agents run on, each a row (``Setup``), whose readers are
+``rosa_local.host``, ``rosa-local doctor`` and ``rosa-local status``.
 
-A row (``Setup``, one ``[[setup]]`` table) is a ``name``; a ``harness``, the command of a program
-rosa-local runs (``codex``, ``claude``); the ``folder`` its login is in, which a lab's launch names
-to the harness by the harness's own variable (``Login.variable``); and, where it names them, a
-``model`` and an ``effort``. Two rows may share one folder: one login, two models. A row that names
-no folder runs its harness as a host with no labs home does, its model the one the service's
-environment names.
+A row is a ``name``; a ``harness``, the command of a program rosa-local runs (``codex``,
+``claude``); the ``folder`` its login is in, which an agent's launch names to the harness by the
+harness's own variable (``Login.variable``); and, where it names them, a ``model`` and an
+``effort``. A row that names no folder runs its harness as a host with no labs home does, its model
+the one the service's environment names.
 
-With no file, a computer has one row for each program, named for its command, on the program's
-own folder, where its person signed in (``Login.default``: ``~/.claude``, ``~/.codex``), naming no
-model and no effort (``defaults``): a lab on that folder is started with its harness's switch
-that keeps out what its person set up there and keeps the login (``Adapter.start``); a folder any
-other row names was set up for labs, and runs as it is. A program with no folder of its own runs
-on the labs' one, ``HOME/COMMAND``, ``HOME`` being the labs home, ``~/rosa-local/labs-home``. A
-person may name any folder in a row of their own. ``rosa-local setup`` and ``rosa-local
-doctor`` say the vendor's own sign-in of a default row that is signed out (``signing_in``); neither
-signs in.
+A person's computer has one row for each program, named for its command, on the program's own
+folder, where its person signed in (``Login.default``: ``~/.claude``, ``~/.codex``), naming no
+model and no effort (``defaults``): an agent on that folder is started with its harness's switch
+that keeps out what its person set up there and keeps the login (``Adapter.start``). A program with
+no folder of its own runs on the labs' one, ``HOME/COMMAND``, ``HOME`` being the labs home,
+``~/rosa-local/labs-home``. The run sets every agent's model and effort, which its host passes on
+as given, and none where it gives none, so that its program runs at its own default: no row
+overrides them. The file a person's computer kept rows of its own in, ``setups.toml`` beside its
+key (``at``), is retired: its host ignores it and its doctor says to delete it. ``rosa-local
+setup`` and ``rosa-local doctor`` say the vendor's own sign-in of a row that is signed out
+(``signing_in``); neither signs in.
 
 A computer offers a row (``offered``), which its host says to the relay as its name, harness, model
 and effort and never its folder (``said``), where its harness is a program rosa-local runs and a
-model it names is one its harness runs (``adapter.of``). A lab started the one way runs it as its
-folder sets it up, at the model and effort it names where it names them, so the default rows, which
-name neither, are offered; a lab started otherwise is given a model and an effort, and so runs
-only on a row that names both. The doctor says why a row is not offered (``Setup.unoffered``).
+model it names is one its harness runs (``adapter.of``). A row that names a model and an effort, the
+machine's, offers that model at that effort alone, and one that names none, a person's, every model
+its harness runs (``runs``), which its run deals among (``serving``). The doctor says why a row is
+not offered (``Setup.unoffered``).
 
-Of the rows it offers, it can run a lab on one now where this computer has its harness
-(``adapter.found``) and its folder holds a login (``Login.held``): the test a lab's open makes
-(``rosa_local.host``), made before any lab is seated, and why not for each other
+Of the rows it offers, it can run an agent on one now where this computer has its harness
+(``adapter.found``) and its folder holds a login (``Login.held``): the test an agent's open makes
+(``rosa_local.host``), made before any agent is seated, and why not for each other
 (``Setup.unready``), in words its person acts on and never its folder. Its host says them beside its
-setups, with whether it holds its labs in a room of ours (``word``): the run's machine's does, a
+setups, with whether it holds its agents in a room of ours (``word``): the run's machine's does, a
 person's computer none.
 
 A run's own machine is a computer too: our end writes its rows for the host it starts there
 (``rosa_local.carriage.Ours``), one for each model and effort the run's credential serves, each
-named by its model and effort and naming no folder.
+named by its model and effort and naming no folder, in a file of this form (``write``), which that
+host reads (``read``).
 """
 
 from __future__ import annotations
@@ -43,7 +44,7 @@ from __future__ import annotations
 import os
 import shlex
 import tomllib
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -51,7 +52,8 @@ from typing import Any
 from rosa_local import adapter
 from runtime._json import json
 
-# The file's name, beside the computer's key; and the labs home of the default rows.
+# The name of a file of rows: the one our end writes for its run's machine, and the retired one
+# of a person's own beside its computer's key (`at`); and the labs home of the default rows.
 FILE = "setups.toml"
 HOME = Path("~/rosa-local/labs-home")
 # What a row may say.
@@ -132,7 +134,8 @@ def signed_out(program: adapter.Adapter, folder: Path) -> str | None:
 
 
 def at(key: Path) -> Path:
-    """The file of setups beside the computer's key ``key``."""
+    """The retired file of a person's own setups beside the computer's key ``key``, which its host
+    ignores and its doctor says to delete."""
     return key.expanduser().parent / FILE
 
 
@@ -153,13 +156,10 @@ def _default(program: adapter.Adapter, home: Path) -> Path:
     return Path.home() / login.default
 
 
-def read(path: Path, home: Path | None = None) -> tuple[Setup, ...]:
-    """The setups the file at ``path`` holds; with none there, the default rows on ``home``,
-    ``HOME`` unless given. A file that is no list of rows raises ``ValueError``, saying why."""
-    try:
-        text = path.read_text(encoding="utf-8")
-    except FileNotFoundError:
-        return defaults(HOME if home is None else home)
+def read(path: Path) -> tuple[Setup, ...]:
+    """The rows the file at ``path`` holds, as our end writes them for its run's machine
+    (``write``). A file that is no list of rows raises ``ValueError``, saying why."""
+    text = path.read_text(encoding="utf-8")
     try:
         document = tomllib.loads(text)
     except tomllib.TOMLDecodeError as error:
@@ -207,6 +207,32 @@ def word(rows: Iterable[Setup], room: bool) -> dict[str, Any]:
         "unready": {row.name: why for row in offering if (why := row.unready()) is not None},
         "room": room,
     }
+
+
+def runs(
+    row: Mapping[str, str | None], model: str | None, effort: str | None
+) -> tuple[str | None, str | None]:
+    """The model and effort ``row`` offers a lab given ``model`` and ``effort``, as its computer
+    says it (``said``): those the row names, the machine's, and where it names none, a person's,
+    those the lab is given, its run's choice; None where neither names one, its harness's own
+    default."""
+    return row["model"] or model, row["effort"] or effort
+
+
+def serving(
+    rows: Iterable[Mapping[str, str | None]], model: str, effort: str
+) -> Mapping[str, str | None] | None:
+    """The row of ``rows``, as a computer says them (``said``), that a lab of ``model`` at
+    ``effort`` runs on: of the rows of the program that runs ``model`` (``adapter.of``) that run it
+    at both (``runs``), the one that names the most of the two, the first in the computer's order
+    among those; None where none does. A row that names another model serves none of it."""
+    harness = adapter.of(model).command
+    fits = [
+        row
+        for row in rows
+        if row["harness"] == harness and runs(row, model, effort) == (model, effort)
+    ]
+    return min(fits, key=lambda row: (row["model"] is None, row["effort"] is None), default=None)
 
 
 def chosen(rows: Sequence[Setup], named: str | None, program: adapter.Adapter) -> Setup | None:
@@ -259,7 +285,9 @@ __all__ = [
     "lacks",
     "offered",
     "read",
+    "runs",
     "said",
+    "serving",
     "signed_out",
     "signing_in",
     "word",

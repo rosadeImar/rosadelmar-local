@@ -9,27 +9,29 @@ code, so that an agent reads what to do next from the code alone:
   computer's key (``host.updated_by``, ``site.reinstall``), never pair it again;
 - 12 ``key``: the computer has no key (``rosa_local.pair``);
 - 13 ``held``: the relay refuses the key, with its reason (``rosa_local.host.why``): pair again;
-- 14 ``signed_in``: no setup's login works (``rosa_local.setups``: the file beside the key, else the
-  default rows): none's folder holds one, or each that does has ended
-  by its own record (``Login.ends``: Claude's about 28 days after its sign-in), whose labs would
-  rest not logged in; or the file of setups cannot be read: sign that setup in again (``rosa-local
-  setup`` for a default row, else its harness's own sign-in on its folder), or mend the file. A
-  setup that names no folder, whose harness takes its model from the service's environment, holds
-  no login to check. A login's end is read from what its program stored, with no network and no
+- 14 ``signed_in``: no program's login works (``rosa_local.setups.defaults``: one row a program, on
+  its own folder): none's folder holds one, or each that does has ended
+  by its own record (``Login.ends``: Claude's about 28 days after its sign-in), whose agents would
+  rest not logged in: sign it in again, by its harness's own sign-in (``rosa-local setup`` says
+  it). A login's end is read from what its program stored, with no network and no
   call of its program, whose own ``claude auth status`` and ``codex login status`` say signed in
   of a login that has ended;
 - 15 ``service``: no service of the person's serves (``rosa_local.service``: systemd's on Linux,
   launchd's on a Mac);
 - 16 ``held``: the relay is out of reach, or answered with an error of its own: try again later,
-  never pair again for it.
+  never pair again for it;
+- 17 ``setups``: a file of the person's own setups lies beside the key (``rosa_local.setups.at``),
+  which is retired, since the run sets each agent's model and effort, and which the host ignores:
+  delete it. It is the last of these, so that a version which retires it gets as far as the one
+  before it did (``rosa_local.update``).
 
 All pass: it exits 0 and says each run the relay lists for the computer. Three checks more stop
 nothing and set no code, and the doctor's text says each as ``warn`` where it is not ``ok``.
-``offered``: which setups the computer offers its runs and can run a lab on now, why each it offers
-cannot (``Setup.unready``: its harness is not on this computer, or its folder holds no login), as
-its host says to its runs, and why each other is not offered (``Setup.unoffered``): its harness is
-none rosa-local runs, or its model runs on another harness. ``ended``, where one setup's login works
-and another's has ended, whose labs would rest: it says which, and how to sign it in again, in
+``offered``: which setups the computer offers its runs and can run an agent on now, why each it
+offers cannot (``Setup.unready``: its harness is not on this computer, or its folder holds no
+login), as its host says to its runs, and why each other is not offered (``Setup.unoffered``): its
+harness is none rosa-local runs. ``ended``, where one setup's login works and another's has ended,
+whose agents would rest: it says which, and how to sign it in again, in
 ``signed_in``'s words. And ``awake``: whether this computer is kept from sleeping while the host
 holds a session (``rosa_local.awake``), probed from the doctor's own process, so that a doctor run
 over SSH may be refused what the service is given; it is not ``ok`` where the computer is kept from
@@ -56,9 +58,9 @@ from rosa_local.relay import Unpaired, runs
 from rosa_local.setups import HOME
 from runtime._json import json
 
-ADDRESSES, KEY_MISSING, REFUSED, SIGNED_OUT, SERVICE_OFF, UNREACHED = 11, 12, 13, 14, 15, 16
+ADDRESSES, KEY_MISSING, REFUSED, SIGNED_OUT, SERVICE_OFF, UNREACHED, RETIRED = range(11, 18)
 # The checks that stop the rest, in their order, and how far a computer that connected got.
-CHECKS = ("addresses", "key", "held", "signed_in", "service")
+CHECKS = ("addresses", "key", "held", "signed_in", "service", "setups")
 CONNECTED = CHECKS.index("held") + 1
 
 
@@ -147,26 +149,15 @@ def check(key: Path, home: Path, service: bool = False) -> Report:
     computer = listed.get("computer") or {}
     report.passed("held", f"the relay holds {computer.get('name', 'this computer')}")
     report.runs = list(listed.get("runs") or [])
-    file = setups.at(key)
-    try:
-        rows = setups.read(file, home)
-    except (OSError, ValueError) as error:
-        report.fail("signed_in", SIGNED_OUT, f"mend {file}", str(error))
-        return report
-    report.noted("offered", *_offered(rows, file))
+    rows = setups.defaults(home)
+    report.noted("offered", *_offered(rows))
     # Each setup signed in, with its login's end where its record gives one, and each whose login
     # there has ended; with how each signs in again, its harness's own sign-in (`signing_in`).
     signed: list[tuple[str, float | None]] = []
     ended: list[tuple[str, str, float]] = []
     agains: dict[str, str] = {}
     for row in rows:
-        program = row.program
-        if row.folder is None:
-            signed.append(
-                (f"{row.name} (no folder: its model from the service's environment)", None)
-            )
-            continue
-        folder = row.folder.absolute()
+        program, folder = row.program, row.folder.absolute()
         if program is None or program.login is None or not program.login.held(folder):
             continue
         end = program.login.ends(folder)
@@ -180,21 +171,13 @@ def check(key: Path, home: Path, service: bool = False) -> Report:
     if not signed:
         if ended:
             report.fail("signed_in", SIGNED_OUT, again, why)
-        elif not file.exists():
+        else:
             signing = "; ".join(
                 f"`{setups.signing_in(row.program, row.folder)}`"
                 for row in rows
-                if row.program is not None and row.program.login is not None and row.folder
+                if row.program is not None and row.program.login is not None
             )
             report.fail("signed_in", SIGNED_OUT, f"sign a harness in: {signing}")
-        else:
-            folders = ", ".join(str(row.folder) for row in rows)
-            report.fail(
-                "signed_in",
-                SIGNED_OUT,
-                f"sign a setup's folder in, as {file} names them",
-                f"no setup's folder holds a login: {folders or 'it names none'}",
-            )
         return report
     report.passed(
         "signed_in",
@@ -219,6 +202,13 @@ def check(key: Path, home: Path, service: bool = False) -> Report:
             )
             return report
         report.passed("service", f"{name} is active")
+    if (file := setups.at(key)).exists():
+        report.fail(
+            "setups",
+            RETIRED,
+            f"setups.toml is retired: the run sets each agent's model and effort; delete {file}",
+        )
+        return report
     held, refused = awake.probe()
     if held is None:
         said = f"nothing keeps this computer awake while it holds a session: {refused}"
@@ -229,11 +219,9 @@ def check(key: Path, home: Path, service: bool = False) -> Report:
     return report
 
 
-def _offered(rows: tuple[setups.Setup, ...], file: Path) -> tuple[bool, str]:
-    """Whether the computer offers every one of its setups and can run a lab on each now; which it
-    offers, why each of those cannot run now, and why each other is not offered."""
-    if not rows:
-        return False, f"it offers no setup: {file} names none"
+def _offered(rows: tuple[setups.Setup, ...]) -> tuple[bool, str]:
+    """Whether the computer offers every one of its setups and can run an agent on each now; which
+    it offers, why each of those cannot run now, and why each other is not offered."""
     offered = setups.offered(rows)
     unready = {row.name: why for row in offered if (why := row.unready()) is not None}
     said = [f"it offers {', '.join(row.name for row in offered) or 'none of its setups'}"]
@@ -286,7 +274,7 @@ def main(argv: list[str] | None = None) -> None:
     sys.exit(report.code)
 
 
-__all__ = ["CHECKS", "CONNECTED", "Report", "check", "main", "measured", "printed"]
+__all__ = ["CHECKS", "CONNECTED", "RETIRED", "Report", "check", "main", "measured", "printed"]
 
 
 if __name__ == "__main__":

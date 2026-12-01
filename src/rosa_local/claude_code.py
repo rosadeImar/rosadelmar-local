@@ -1,4 +1,4 @@
-"""Claude Code, Anthropic's session program (``session_program``), for the models it lists.
+"""Claude Code, Anthropic's session program (``session_program``), for every ``claude-`` model.
 
 What is Claude Code's own: its models, its launches and its records. A lab starts the one way
 (``start``, ``session_program.one_launch``), on the Claude Code its computer has
@@ -73,8 +73,11 @@ SANDBOX_OFF = ("--dangerously-skip-permissions",)
 IGNORED = ("--safe-mode",)
 # What a lab holds for the key: the run's key holder adds the real one to each call.
 _PLACEHOLDER = "placeholder"
-# The models Claude Code runs, each with the efforts it takes: every Anthropic model in
-# `config/models/labs/`.
+# How the name of every model Claude Code runs starts: Anthropic's, whether `config/models/labs/`
+# lists it or not (`adapter.of`).
+PREFIX = "claude-"
+# The Anthropic models `config/models/labs/` lists, each with the efforts it takes, which a listed
+# model's effort is held to; one it does not list runs at the effort it is given.
 MODELS: Mapping[str, tuple[str, ...]] = {
     model.name: model.efforts
     for model in model_files.MODELS.values()
@@ -201,10 +204,10 @@ def executable() -> str:
 
 
 def require_model(model: str, effort: str) -> None:
+    if not model.startswith(PREFIX):
+        raise ValueError(f"model {model!r} is not one Claude Code runs: its names start {PREFIX}")
     efforts = MODELS.get(model)
-    if efforts is None:
-        raise ValueError(f"model {model!r} is not one Claude Code runs")
-    if effort not in efforts:
+    if efforts is not None and effort not in efforts:
         raise ValueError(
             f"model {model!r} does not support reasoning effort {effort!r}: {list(efforts)}"
         )
@@ -356,7 +359,7 @@ def launch(session: Session) -> tuple[list[str], dict[str, str]]:
 
 def start(model: str | None, effort: str | None, persons: bool) -> tuple[list[str], dict[str, str]]:
     """A lab's one launch of Claude Code: ``claude -p``, its permission checks off, its stream in
-    JSON lines, its first message on stdin, at the ``model`` and ``effort`` its setup names where
+    JSON lines, its first message on stdin, at the ``model`` and ``effort`` its session names where
     it names them, on a session id of its own, what its person set up kept out on a folder that is
     ``persons`` (``IGNORED``); and its Bash tool's waits, which a command whose verb waits on its
     session (a ``grade``, a ``work``) is never cut by (``WAIT_MS``)."""
@@ -1043,7 +1046,7 @@ def _request_differences(captured: list[dict[str, Any]], *, model: str, effort: 
 ADAPTER = Adapter(
     name=NAME,
     command=COMMAND,
-    models=MODELS,
+    prefix=PREFIX,
     require_model=require_model,
     launch=launch,
     start=start,

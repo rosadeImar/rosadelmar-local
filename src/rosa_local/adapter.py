@@ -173,9 +173,10 @@ class Adapter:
     # command.json.
     name: str
     command: str
-    # The models it runs, each with the efforts it takes, or None for the program that runs every
-    # model no other lists; and the refusal of a model and effort it does not run.
-    models: Mapping[str, tuple[str, ...]] | None
+    # How the name of every model it runs starts (Claude Code's `claude-`), or None for the
+    # program that runs every other model (Codex); and the refusal of a model and effort it does
+    # not run.
+    prefix: str | None
     require_model: Callable[[str, str], None]
     # A turn: the first one's command and environment, written with the session's inputs, for a
     # session of the run's own (a single-shot one, and the oversight's look), which a lab never
@@ -185,7 +186,7 @@ class Adapter:
     # the kernel's first choice at its memory limit (the shims of the walled room on our own
     # machines), and the program must outlive it.
     launch: Callable[[Session], tuple[list[str], dict[str, str]]]
-    # A lab's one launch (`session_program.one_launch`): given the model and the effort its setup
+    # A lab's one launch (`session_program.one_launch`): given the model and the effort its session
     # names, None where it names none, the command that starts it headless, with no approval prompts
     # and its own sandbox off, reading its first message on stdin, its first word its command, which
     # a computer finds as it has it (``found``); and the variables its start sets. Given true where
@@ -286,18 +287,23 @@ def programs() -> tuple[Adapter, ...]:
     return codex.ADAPTER, claude_code.ADAPTER
 
 
-def _table() -> tuple[Adapter, tuple[Adapter, ...]]:
-    """The program that runs every model no other lists, and the programs that list theirs."""
+def _table() -> tuple[Adapter, dict[str, Adapter]]:
+    """The program that runs every model no other's prefix starts, and the others by their
+    prefixes."""
     every = programs()
-    [default] = [program for program in every if program.models is None]
-    return default, tuple(program for program in every if program.models is not None)
+    [default] = [program for program in every if program.prefix is None]
+    return default, {program.prefix: program for program in every if program.prefix is not None}
 
 
-def of(model: str) -> Adapter:
-    """The session program that runs ``model``: the one that lists it, else the one that runs
-    every model no other lists (Codex)."""
-    default, listing = _table()
-    return next((program for program in listing if model in program.models), default)
+def of(model: str | None) -> Adapter:
+    """The session program that runs ``model``: the one whose prefix its name starts with, so
+    Claude Code for every ``claude-`` model, listed under ``config/models/`` or not, else the one
+    that runs every other model (Codex), which a lab given no model is told of too."""
+    default, prefixed = _table()
+    named = model or ""
+    return next(
+        (program for prefix, program in prefixed.items() if named.startswith(prefix)), default
+    )
 
 
 def at(directory: Path) -> Adapter:
@@ -305,16 +311,18 @@ def at(directory: Path) -> Adapter:
     ``command.json``, which every session writes before it launches, else Codex. A root sealed
     before Claude Code ran a lab names Codex there."""
     first = json.loads((directory / "command.json").read_text(encoding="utf-8"))[0]
-    default, listing = _table()
-    return next((program for program in listing if Path(first).name == program.command), default)
+    default, prefixed = _table()
+    return next(
+        (program for program in prefixed.values() if Path(first).name == program.command), default
+    )
 
 
 def reading(name: str) -> Adapter:
     """The program whose decoder reads a session's file of this name: the one whose thread file
     it is, else Codex's (its rollouts, and the stream of either program, which says nothing to
     another's decoder)."""
-    default, listing = _table()
-    return next((program for program in listing if program.thread_file(name)), default)
+    default, prefixed = _table()
+    return next((program for program in prefixed.values() if program.thread_file(name)), default)
 
 
 __all__ = [
