@@ -1,0 +1,267 @@
+"""A computer's setups: what its labs may run on, each a row of one file beside the computer's key
+(``rosa_local.pair.KEY``), ``setups.toml``, whose readers are ``rosa_local.host``, ``rosa-local
+doctor`` and ``rosa-local status``.
+
+A row (``Setup``, one ``[[setup]]`` table) is a ``name``; a ``harness``, the command of a program
+rosa-local runs (``codex``, ``claude``); the ``folder`` its login is in, which a lab's launch names
+to the harness by the harness's own variable (``Login.variable``); and, where it names them, a
+``model`` and an ``effort``. Two rows may share one folder: one login, two models. A row that names
+no folder runs its harness as a host with no labs home does, its model the one the service's
+environment names.
+
+With no file, a computer has one row for each program, named for its command, on the program's
+own folder, where its person signed in (``Login.default``: ``~/.claude``, ``~/.codex``), naming no
+model and no effort (``defaults``): a lab on that folder is started with its harness's switch
+that keeps out what its person set up there and keeps the login (``Adapter.start``); a folder any
+other row names was set up for labs, and runs as it is. A program with no folder of its own runs
+on the labs' one, ``HOME/COMMAND``, ``HOME`` being the labs home, ``~/rosa-local/labs-home``. A
+person may name any folder in a row of their own. ``rosa-local setup`` and ``rosa-local
+doctor`` say the vendor's own sign-in of a default row that is signed out (``signing_in``); neither
+signs in.
+
+A computer offers a row (``offered``), which its host says to the relay as its name, harness, model
+and effort and never its folder (``said``), where its harness is a program rosa-local runs and a
+model it names is one its harness runs (``adapter.of``). A lab started the one way runs it as its
+folder sets it up, at the model and effort it names where it names them, so the default rows, which
+name neither, are offered; a lab started otherwise is given a model and an effort, and so runs
+only on a row that names both. The doctor says why a row is not offered (``Setup.unoffered``).
+
+Of the rows it offers, it can run a lab on one now where this computer has its harness
+(``adapter.found``) and its folder holds a login (``Login.held``): the test a lab's open makes
+(``rosa_local.host``), made before any lab is seated, and why not for each other
+(``Setup.unready``), in words its person acts on and never its folder. Its host says them beside its
+setups, with whether it holds its labs in a room of ours (``word``): the run's machine's does, a
+person's computer none.
+
+A run's own machine is a computer too: our end writes its rows for the host it starts there
+(``rosa_local.carriage.Ours``), one for each model and effort the run's credential serves, each
+named by its model and effort and naming no folder.
+"""
+
+from __future__ import annotations
+
+import os
+import shlex
+import tomllib
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from rosa_local import adapter
+from runtime._json import json
+
+# The file's name, beside the computer's key; and the labs home of the default rows.
+FILE = "setups.toml"
+HOME = Path("~/rosa-local/labs-home")
+# What a row may say.
+_KEYS = ("name", "harness", "folder", "model", "effort")
+# The most rows a computer says it offers, and the longest word of one, as the relay takes them:
+# a word it refuses would close the connection each time the host dials.
+MOST = 64
+WORD = 256
+
+
+@dataclass(frozen=True, slots=True)
+class Setup:
+    """One row of a computer's setups."""
+
+    name: str
+    harness: str
+    folder: Path | None
+    model: str | None = None
+    effort: str | None = None
+
+    @property
+    def said(self) -> dict[str, str | None]:
+        """The row as its computer says it to the relay: never its folder, which is its person's."""
+        return {
+            "name": self.name,
+            "harness": self.harness,
+            "model": self.model,
+            "effort": self.effort,
+        }
+
+    @property
+    def program(self) -> adapter.Adapter | None:
+        """The program its harness names, or None where rosa-local runs none by that command."""
+        return next((each for each in adapter.programs() if each.command == self.harness), None)
+
+    def unoffered(self) -> str | None:
+        """Why its computer does not offer this row, in words its person acts on, or None."""
+        words = (self.name, self.harness, self.model, self.effort)
+        if any(word is not None and not 0 < len(word) <= WORD for word in words):
+            return f"a word of it is empty or longer than {WORD} characters"
+        if self.program is None:
+            known = ", ".join(each.command for each in adapter.programs())
+            return (
+                f"its harness {self.harness} is no program this computer's service runs ({known})"
+            )
+        if self.model is not None and (runs := adapter.of(self.model)) is not self.program:
+            return f"{self.model} runs on {runs.command}, not {self.harness}"
+        return None
+
+    def unready(self) -> str | None:
+        """Why its computer cannot run a lab on this row it offers now, in words its person acts on
+        and never its folder, or None where it can: its harness is not on this computer
+        (``lacks``), or its folder holds no login of it (``signed_out``). A row that names no
+        folder runs on the model its service's environment names, and holds no login to check."""
+        program = self.program
+        assert program is not None, "a row it offers is of a program rosa-local runs"
+        return lacks(program) or (None if self.folder is None else signed_out(program, self.folder))
+
+
+def lacks(program: adapter.Adapter) -> str | None:
+    """Why this computer cannot run ``program`` as the one launch runs it, which rosa-local lays no
+    copy of: none of it where rosa-local finds it (``adapter.found``); None where it has it."""
+    if adapter.found(program) is not None:
+        return None
+    return (
+        f"{program.name} is not on this computer: its service finds {program.command} on its PATH "
+        "or in ~/.local/bin"
+    )
+
+
+def signed_out(program: adapter.Adapter, folder: Path) -> str | None:
+    """Why ``program`` cannot run on ``folder``: it holds no login of it (``Login.held``); None
+    where it holds one, or the program keeps none."""
+    login = program.login
+    if login is None or login.held(folder):
+        return None
+    return f"{program.name} is not signed in: its folder holds no login"
+
+
+def at(key: Path) -> Path:
+    """The file of setups beside the computer's key ``key``."""
+    return key.expanduser().parent / FILE
+
+
+def defaults(home: Path) -> tuple[Setup, ...]:
+    """One row for each program, named for its command, naming no model and no effort: on the
+    program's own folder (``Login.default``), and on the labs' one in ``home`` for a program that
+    has none."""
+    home = home.expanduser()
+    return tuple(
+        Setup(each.command, each.command, _default(each, home)) for each in adapter.programs()
+    )
+
+
+def _default(program: adapter.Adapter, home: Path) -> Path:
+    labs, login = home / program.command, program.login
+    if login is None or login.default is None:
+        return labs
+    return Path.home() / login.default
+
+
+def read(path: Path, home: Path | None = None) -> tuple[Setup, ...]:
+    """The setups the file at ``path`` holds; with none there, the default rows on ``home``,
+    ``HOME`` unless given. A file that is no list of rows raises ``ValueError``, saying why."""
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return defaults(HOME if home is None else home)
+    try:
+        document = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as error:
+        raise ValueError(f"{path}: {error}") from None
+    tables = document.pop("setup", [])
+    if document or not isinstance(tables, list):
+        raise ValueError(f"{path}: it holds [[setup]] tables alone")
+    rows: list[Setup] = []
+    for table in tables:
+        if not isinstance(table, dict) or set(table) - set(_KEYS):
+            raise ValueError(f"{path}: a [[setup]] says {', '.join(_KEYS)} alone")
+        words = {key: table.get(key) for key in _KEYS}
+        if not all(isinstance(words[key], str) and words[key] for key in ("name", "harness")):
+            raise ValueError(f"{path}: each [[setup]] names its name and its harness")
+        if not all(
+            isinstance(value, str) and value for value in words.values() if value is not None
+        ):
+            raise ValueError(f"{path}: {words['name']}'s folder, model and effort are words")
+        folder = None if words["folder"] is None else Path(words["folder"]).expanduser()
+        if folder is not None and not folder.is_absolute():
+            raise ValueError(f"{path}: {words['name']}'s folder is absolute, or starts with ~")
+        if any(row.name == words["name"] for row in rows):
+            raise ValueError(f"{path}: two setups are named {words['name']}")
+        rows.append(Setup(words["name"], words["harness"], folder, words["model"], words["effort"]))
+    return tuple(rows)
+
+
+def offered(rows: Iterable[Setup]) -> tuple[Setup, ...]:
+    """The rows a computer offers now: of those its launch can run, the first ``MOST``."""
+    return tuple(row for row in rows if row.unoffered() is None)[:MOST]
+
+
+def said(rows: Iterable[Setup]) -> list[dict[str, str | None]]:
+    """What a computer says of its setups: each row it offers, as it says it."""
+    return [row.said for row in offered(rows)]
+
+
+def word(rows: Iterable[Setup], room: bool) -> dict[str, Any]:
+    """What a computer says beside its presence, one message: each row it offers, as it says it
+    (``setups``); of those, each it cannot run a lab on now, by its name, with why (``unready``);
+    and whether it holds its labs in a ``room`` of ours."""
+    offering = offered(rows)
+    return {
+        "setups": [row.said for row in offering],
+        "unready": {row.name: why for row in offering if (why := row.unready()) is not None},
+        "room": room,
+    }
+
+
+def chosen(rows: Sequence[Setup], named: str | None, program: adapter.Adapter) -> Setup | None:
+    """The row a session runs on: the one it names; where it names none (an older end's, or a
+    run's own session), the one named for its program that runs it; else None."""
+    if named is not None:
+        return next((row for row in rows if row.name == named), None)
+    return next(
+        (row for row in rows if row.name == program.command and row.harness == program.command),
+        None,
+    )
+
+
+def signing_in(program: adapter.Adapter, folder: Path) -> str:
+    """The command that signs ``program`` in to ``folder``: its vendor's own sign-in, as its person
+    runs it on its own folder, and elsewhere with the folder named by its variable."""
+    assert program.login is not None
+    login = program.login
+    named = () if login.own(folder) else (f"{login.variable}={folder}",)
+    return shlex.join([*named, program.command, *login.sign_in])
+
+
+def write(path: Path, rows: Sequence[Setup], written: str) -> None:
+    """``rows`` as the file at ``path``, in its place whole, its first lines saying what it is and
+    ``written``, how it was written."""
+    lines = [
+        "# This computer's setups, which its labs run on. Each",
+        "# [[setup]] is a name, a harness (codex, claude), the folder its login is in, and a model",
+        f"# and an effort. {written}",
+    ]
+    for row in rows:
+        lines += ["", "[[setup]]"]
+        for key in _KEYS:
+            value = getattr(row, key)
+            if value is not None:
+                lines.append(f"{key} = {json.dumps(str(value))}")
+    temporary = path.with_name(f".{path.name}.{os.getpid()}")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    os.replace(temporary, path)
+
+
+__all__ = [
+    "FILE",
+    "HOME",
+    "Setup",
+    "at",
+    "chosen",
+    "defaults",
+    "lacks",
+    "offered",
+    "read",
+    "said",
+    "signed_out",
+    "signing_in",
+    "word",
+    "write",
+]

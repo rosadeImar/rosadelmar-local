@@ -1,0 +1,9 @@
+# Frozen from src/research/harness/model_prices.py on 2026-11-18 and never refreshed: the prices old roots were read at.
+# Its peak estimate (api-docs.deepseek.com/quick_start/pricing/, 2026-10-04); off-peak is half.
+
+[cost.text.input]
+price = 0.3
+cache = { read = 0.006 }
+
+[cost.text.output]
+price = 1.2

@@ -1,0 +1,8 @@
+# Frozen from src/research/harness/model_prices.py on 2026-11-18 and never refreshed: the prices old roots were read at.
+
+[cost.text.input]
+price = 2.0
+cache = { read = 2.0 }
+
+[cost.text.output]
+price = 12.0

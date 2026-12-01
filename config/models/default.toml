@@ -1,0 +1,5 @@
+# The team's default: the model and effort of a run whose start and template name no models, and
+# the model of the planner's single-shot sessions and of the oversight agent's on a run's own
+# credential, which run on Codex, so it is an OpenAI model.
+model = "gpt-6.2-sol"
+effort = "high"
