@@ -34,8 +34,8 @@ harness is none rosa-local runs. ``ended``, where one setup's login works and an
 whose agents would rest: it says which, and how to sign it in again, in
 ``signed_in``'s words. And ``awake``: whether this computer is kept from sleeping while the host
 holds a session (``rosa_local.awake``), probed from the doctor's own process, so that a doctor run
-over SSH may be refused what the service is given; it is not ``ok`` where the computer is kept from
-less than its system's best.
+over SSH may be refused what the service is given; it is not ``ok`` where the computer can sleep and
+is kept from less than its system's best.
 
 Run as ``rosa-local doctor [--token-file KEY] [--service] [--json]``: with ``--json``, one
 object, ``{"ok", "failed": null | {"check", "code", "action", "reason"}, "checks": [{"check",
@@ -210,12 +210,17 @@ def check(key: Path, home: Path, service: bool = False) -> Report:
         )
         return report
     held, refused = awake.probe()
-    if held is None:
-        said = f"nothing keeps this computer awake while it holds a session: {refused}"
+    if refused is None:
+        report.noted("awake", True, f"it keeps this computer from {held} while agents work")
+    elif not awake.can_sleep():
+        report.noted("awake", True, "this computer cannot sleep")
     else:
-        said = f"it keeps this computer from {held} while it holds a session"
-        said += f", but not from {refused}" if refused else ""
-    report.noted("awake", held is not None and refused is None, said)
+        report.noted(
+            "awake",
+            False,
+            "this computer may go to sleep while agents work; turn off automatic suspend, or stay "
+            "logged in on its own screen",
+        )
     return report
 
 

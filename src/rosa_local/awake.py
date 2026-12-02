@@ -19,7 +19,8 @@ started and then reads the host's pipe to its end: so the inhibitor goes as the 
 and as the host ends, however it ends. Neither keeps a computer awake whose lid is closed (a Mac's,
 or logind's lid switch, which ignores the lock unless its person set it not to).
 
-``probe`` is the doctor's: what this computer holds as a session opens, taken once and let go.
+``probe`` and ``can_sleep`` are the doctor's: what this computer holds as a session opens, taken
+once and let go; and whether it can sleep at all, which many servers cannot.
 """
 
 from __future__ import annotations
@@ -45,6 +46,16 @@ LINUX_WAYS = (
         "going idle",
         ("systemd-inhibit", "--no-ask-password", "--what=idle", "--mode=block", *_NAMED),
     ),
+)
+# Asks logind whether the computer can suspend. It answers `s "na"` where the computer cannot, and
+# else `s "yes"`, "challenge" (with a password) or "no" (not by this person).
+CAN_SUSPEND = (
+    "busctl",
+    "call",
+    "org.freedesktop.login1",
+    "/org/freedesktop/login1",
+    "org.freedesktop.login1.Manager",
+    "CanSuspend",
 )
 # What each command runs: a line once it runs, which is once its inhibitor is held, then the host's
 # pipe read to its end.
@@ -109,4 +120,18 @@ def probe() -> tuple[str | None, str | None]:
         awake.want(False)
 
 
-__all__ = ["LINUX_WAYS", "MAC_WAYS", "Awake", "probe"]
+def can_sleep() -> bool:
+    """Whether this computer can sleep: no only where logind says so. A Mac, and a Linux whose
+    logind does not answer, can."""
+    if MAC:
+        return True
+    try:
+        asked = subprocess.run(
+            CAN_SUSPEND, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=10
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return True
+    return asked.stdout.strip() != 's "na"'
+
+
+__all__ = ["LINUX_WAYS", "MAC_WAYS", "Awake", "can_sleep", "probe"]

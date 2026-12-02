@@ -13,6 +13,8 @@
         the tools and their arguments, as the server lists them
     rosadelmar TOOL [ARG]… [--NAME VALUE]…
         call one: read runs summary; `rosadelmar TOOL --help` says its arguments
+    rosadelmar read RUN summary --wait ended
+        wait until the run is over, however long it takes, then print its summary
     rosadelmar computer setup [--code CODE]
         make this computer one that serves your runs' agents: pair it (by the page's setup code
         where it gave one), say each default setup's sign-in, turn its service on, and add
@@ -43,8 +45,9 @@ server's `tools/call`, so what a tool answers, who may read what and how a long 
 the server's, and a tool or an argument the server adds is here with no change to this file. A
 tool's required arguments may be given bare, in the order its schema lists them (`computer list`,
 `read RUN lines`), and any as `--name value` or NAME=VALUE, the value taken as the tool's schema
-says (a string as it is, anything else as JSON: `--fields '["at","id"]'`), or all of them as one
-JSON object with `--json`. `--all` follows a cut answer's `after` to its end.
+says (a string as it is, but `true` and `false` as a yes or no where the tool takes one; anything
+else as JSON: `--fields '["at","id"]'`), or all of them as one JSON object with `--json`. `--all`
+follows a cut answer's `after` to its end.
 
 One connection reaches every team its person is in. A call acts in their default team (their one
 team, or, where they are in several, the one this computer was paired in), or in the team its
@@ -60,6 +63,7 @@ over HTTPS, or over HTTP on this computer's loopback, as a test's or a developme
 from __future__ import annotations
 
 import argparse
+import http.client
 import io
 import os
 import re
@@ -69,6 +73,7 @@ import socket
 import subprocess
 import sys
 import threading
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -95,6 +100,10 @@ class Refused(Exception):
 
 class SignedOut(Refused):
     """This computer holds no key, or one the site no longer takes: `login` is what it needs."""
+
+
+class Unreached(Refused):
+    """The site did not answer the call, so the same call may be made again."""
 
 
 def fetch(
@@ -176,9 +185,14 @@ def mcp(method: str, params: dict, name: str | None = None) -> dict:
         "X-Agent": AGENT,
         **({"Mcp-Name": name} if name else {}),
     }
-    status, answer = fetch(RESOURCE, data=json.dumps(message).encode(), headers=headers)
+    try:
+        status, answer = fetch(RESOURCE, data=json.dumps(message).encode(), headers=headers)
+    except (OSError, http.client.HTTPException) as error:
+        raise Unreached(f"the site did not answer: {type(error).__name__}: {error}") from error
     if status == 401:
         raise refused()
+    if status == 429 or status >= 500:
+        raise Unreached(f"the site did not answer: HTTP {status}")
     if "error" in answer:
         raise Refused(f"{method}: {answer['error'].get('message', answer['error'])}")
     return answer["result"]
@@ -225,11 +239,9 @@ def arguments(tool: dict, given: list[str]) -> dict:
                 f"{tool['name']} --help`)"
             )
         types = properties.get(name, {}).get("type", "string")
-        out[name] = (
-            value
-            if "string" in (types if isinstance(types, list) else [types])
-            else json.loads(value)
-        )
+        types = types if isinstance(types, list) else [types]
+        as_it_is = "string" in types and not ("boolean" in types and value in ("true", "false"))
+        out[name] = value if as_it_is else json.loads(value)
     return out
 
 
@@ -279,6 +291,40 @@ def call(tool: dict, given: dict) -> tuple[str, bool]:
         part["text"] for part in result.get("content", []) if part.get("type") == "text"
     )
     return text, bool(result.get("isError"))
+
+
+def last_line(text: str) -> dict:
+    """An answer's last line, which says where the read stands; empty where it is no object."""
+    try:
+        last = json.loads(text.rpartition("\n")[2])
+    except ValueError:
+        return {}
+    return last if isinstance(last, dict) else {}
+
+
+# While it waits for a run's end: the least time between the starts of two calls, and how long the
+# site may go without an answer before the wait gives up.
+AGAIN_SECONDS = 5
+SILENT_SECONDS = 15 * 60
+
+
+def call_until_ended(tool: dict, given: dict) -> tuple[str, bool]:
+    """`--wait ended`: the same call, made again while its answer says the run is not over
+    (`"ended": false`) or the site did not answer. A refusal ends it at once."""
+    answered = time.monotonic()
+    while True:
+        started = time.monotonic()
+        try:
+            text, failed = call(tool, given)
+        except Unreached as error:
+            if time.monotonic() - answered > SILENT_SECONDS:
+                raise
+            print(f"rosadelmar: {error}; trying again", file=sys.stderr, flush=True)
+        else:
+            if failed or last_line(text).get("ended") is not False:
+                return text, failed
+            answered = time.monotonic()
+        time.sleep(max(0, started + AGAIN_SECONDS - time.monotonic()))
 
 
 # An agent on a computer `login` paired: `connect` adds this command to it as a local MCP server,
@@ -892,22 +938,19 @@ def main(argv: list[str]) -> int:
         return 0
     follow = "--all" in rest
     given = arguments(tool, [one for one in rest if one != "--all"])
+    ask = call_until_ended if given.get("wait") == "ended" else call
     while True:
-        text, failed = call(tool, given)
+        text, failed = ask(tool, given)
         if failed:
             print(text, file=sys.stderr)
             return 1
-        lines = text.split("\n")
-        try:
-            last = json.loads(lines[-1])
-        except ValueError:
-            last = None
+        last = last_line(text)
         # A cut answer's last line says where to go on from; a followed read prints only the last of
         # them.
-        if not (follow and isinstance(last, dict) and "cut" in last and "after" in last):
+        if not (follow and "cut" in last and "after" in last):
             print(text)
             return 0
-        print("\n".join(lines[:-1]), flush=True)
+        print(text.rpartition("\n")[0], flush=True)
         given = {**given, "after": last["after"]}
 
 
