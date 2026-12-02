@@ -20,25 +20,29 @@ setup`` and ``rosa-local doctor`` say the vendor's own sign-in of a row that is 
 (``signing_in``); neither signs in.
 
 A computer offers a row (``offered``), which its host says to the relay as its name, harness, model
-and effort and never its folder (``said``), where its harness is a program rosa-local runs and a
-model it names is one its harness runs (``adapter.of``). A row that names a model and an effort, the
-machine's, offers that model at that effort alone, and one that names none, a person's, every model
-its harness runs (``runs``), which its run deals among (``serving``). The doctor says why a row is
-not offered (``Setup.unoffered``).
+and effort and never its folder (``said``), where its harness is a program rosa-local runs and this
+computer has what a lab of it starts as there (``lacks``: on a person's computer the harness and its
+ACP adapter, ``adapter.on``; rosa-local lays none, so a person who has not installed them offers
+none of it) and a model it names is one its harness runs (``adapter.of``). A row that names a model
+and an effort, the machine's, offers that model at that effort alone, and one that names none, a
+person's, every model its harness runs (``runs``), which its run deals among (``serving``). The
+doctor says why a row is not offered (``Setup.unoffered``).
 
 A person's computer says one row more for each lab model (``rosa_local.models``) of each program
 it has whose own list it reads (``Adapter.listed``, with no model call), named by the model, on
 that program's folder, naming no effort (``rows``): its run's agents of that model open on it
-(``serving``), so that a model the program does not run is said before any agent is seated.
+(``serving``), so that a model the program does not run is said before any agent is seated. Of a
+program it lacks or is not signed in to, whose list it does not read, it says each lab model all
+the same, which cannot run for the program's own reason, so that its person reads every lab model
+and why, as a newcomer first is; of one whose list it could not read now, none.
 
-Of the rows it offers, it can run an agent on one now where this computer has its harness
-(``adapter.found``), its folder holds a login that has not ended by its own record (``Login.held``,
-``Login.ends``), and, on a row of a lab model, the program's list names that model and its version
-is not older than the one the model needs (``Setup.why``): the test an agent's open makes
-(``rosa_local.host``), made before any agent is seated, and why not for each other
-(``Setup.unready``), in words its person acts on and never its folder. Its host says them beside its
-setups, with whether it holds its agents in a room of ours (``word``): the run's machine's does, a
-person's computer none.
+Of the rows it offers, it can run an agent on one now where its folder holds a login that has not
+ended by its own record (``Login.held``, ``Login.ends``), and, on a row of a lab model, the
+program's list names that model and its version is not older than the one the model needs
+(``Setup.why``): the test an agent's open makes (``rosa_local.host``), made before any agent is
+seated, and why not for each other (``Setup.unready``), in words its person acts on and never its
+folder. Its host says them beside its setups, with whether it holds its agents in a room of ours
+(``word``): the run's machine's does, a person's computer none.
 
 A run's own machine is a computer too: our end writes its rows for the host it starts there
 (``rosa_local.carriage.Ours``), one for each model and effort the run's credential serves, each
@@ -100,8 +104,10 @@ class Setup:
         """The program its harness names, or None where rosa-local runs none by that command."""
         return next((each for each in adapter.programs() if each.command == self.harness), None)
 
-    def unoffered(self) -> str | None:
-        """Why its computer does not offer this row, in words its person acts on, or None."""
+    def unoffered(self, room: bool) -> str | None:
+        """Why its computer does not offer this row, in words its person acts on, or None: among
+        them, that what a lab of its harness starts as there, in a ``room`` of ours or a person's
+        computer's own (``adapter.on``), is not on this computer (``lacks``)."""
         words = (self.name, self.harness, self.model, self.effort)
         if any(word is not None and not 0 < len(word) <= WORD for word in words):
             return f"a word of it is empty or longer than {WORD} characters"
@@ -110,33 +116,53 @@ class Setup:
             return (
                 f"its harness {self.harness} is no program this computer's service runs ({known})"
             )
+        if (lacked := lacks(adapter.on(self.program, room))) is not None:
+            return lacked
         if self.model is not None and (runs := adapter.of(self.model)) is not self.program:
             return f"{self.model} runs on {runs.command}, not {self.harness}"
         return None
 
-    def unready(self) -> str | None:
+    def unready(self, room: bool) -> str | None:
         """Why its computer cannot run a lab on this row it offers now, in words its person acts on
-        and never its folder, or None where it can: its harness is not on this computer
-        (``lacks``), its folder holds no live login of it (``signed_out``), or its program's own
-        list says it does not run its model (``why``). A row that names no folder runs on the
-        model its service's environment names, and holds no login to check."""
-        program = self.program
-        assert program is not None, "a row it offers is of a program rosa-local runs"
-        return (
-            lacks(program)
-            or (None if self.folder is None else signed_out(program, self.folder))
-            or self.why
-        )
+        and never its folder, or None where it can: its folder holds no live login of what a lab
+        of its harness starts as there, in a ``room`` of ours or a person's computer's own
+        (``adapter.on``, ``signed_out``), or its program's own list says it does not run its model
+        (``why``). A row that names no folder runs on the model its service's environment names,
+        and holds no login to check."""
+        assert self.program is not None, "a row it offers is of a program rosa-local runs"
+        program = adapter.on(self.program, room)
+        return (None if self.folder is None else signed_out(program, self.folder)) or self.why
 
 
 def lacks(program: adapter.Adapter) -> str | None:
     """Why this computer cannot run ``program`` as the one launch runs it, which rosa-local lays no
-    copy of: none of it where rosa-local finds it (``adapter.found``); None where it has it."""
-    if adapter.found(program) is not None:
-        return None
+    copy of: of what it needs (``needs``), the first none of which is where rosa-local finds it
+    (``adapter.found``), with the line that installs it where there is one; None where it has all.
+    Its computer says it to the relay, which takes a why of 256 characters at most."""
+    for name, part, install in needs(program):
+        if adapter.found(part) is None:
+            laid = None if part.login is None else part.login.laid
+            where = "~/.local/bin" if laid is None else f"~/.local/bin and ~/{laid}"
+            said = (
+                f"{name} is not installed on this computer (its service looks on its PATH and in "
+                f"{where})"
+            )
+            return f"{said}: install it with `{install}`" if install else said
+    return None
+
+
+def needs(program: adapter.Adapter) -> tuple[tuple[str, adapter.Adapter, str | None], ...]:
+    """What a computer needs to run ``program``, each its name, its record and the line that
+    installs it: for an ACP adapter of a harness (``adapter.harness_of``), the harness, by its
+    vendor's own installer (``Login.install``), then the adapter (``Adapter.install``); else the
+    program, by its vendor's own."""
+    install = None if program.login is None else program.login.install
+    harness = adapter.harness_of(program)
+    if harness is None:
+        return ((program.name, program, install),)
     return (
-        f"{program.name} is not on this computer: its service finds {program.command} on its PATH "
-        "or in ~/.local/bin"
+        (harness.name, harness, install),
+        (f"{program.name}'s ACP adapter, {program.command},", program, program.install),
     )
 
 
@@ -172,7 +198,7 @@ def defaults(home: Path) -> tuple[Setup, ...]:
 
 def rows(home: Path) -> tuple[Setup, ...]:
     """A person's computer's rows: its default rows (``defaults``), then one for each lab model of
-    each program it has whose own list it reads now (``listing``)."""
+    each program it has whose own list it reads now, or that cannot run now (``listing``)."""
     plain = defaults(home)
     return plain + listing(plain, lists(plain))
 
@@ -181,28 +207,37 @@ def listing(plain: Sequence[Setup], lists: Mapping[str, adapter.Listed]) -> tupl
     """For each of the ``plain`` rows whose program's own list ``lists`` holds, by its command, one
     row for each lab model that program runs (``rosa_local.models``, ``adapter.of``), named by the
     model, on the plain row's folder, naming no effort; with why it cannot run there where the list
-    names no such model, or names an oldest version of the program that runs it that is newer
-    than the program's own (``Setup.why``)."""
+    names no such model, saying whose list it is (``Listed.scope``), or names an oldest version of
+    the program that runs it that is newer than the program's own (``Setup.why``). A plain row that
+    cannot run now (``Setup.unready``: its program not here, or not signed in) has its lab models'
+    rows all the same, which say the same why; one that can but whose list ``lists`` lacks, read
+    in vain, has none, so its agents run on the plain row as before any list was read. Each why
+    names no model, since it is said beside its row's name."""
     found = []
     for row in plain:
         program, listed = row.program, lists.get(row.harness)
-        if program is None or listed is None:
+        if program is None or (listed is None and row.unready(False) is None):
             continue
         for model in models.MODELS.values():
             if model.state != models.LABS or adapter.of(model.name) is not program:
                 continue
-            why = None
-            if model.name not in listed.models:
-                why = f"{program.name} {listed.version} lists no model {model.name}"
-            elif (floor := listed.models[model.name]) is not None and adapter.older(
-                listed.version, floor
-            ):
-                why = (
-                    f"{model.name} needs {program.name} {floor} or newer, and this computer has "
-                    f"{listed.version}: update {program.name}"
-                )
+            why = None if listed is None else _unlisted(program, listed, model.name)
             found.append(Setup(model.name, row.harness, row.folder, model.name, None, why))
     return tuple(found)
+
+
+def _unlisted(program: adapter.Adapter, listed: adapter.Listed, model: str) -> str | None:
+    """Why ``program``'s own list ``listed`` says it cannot run ``model``, naming no model, or
+    None where it can."""
+    if model not in listed.models:
+        return f"not among {listed.scope}"
+    floor = listed.models[model]
+    if floor is not None and adapter.older(listed.version, floor):
+        return (
+            f"needs {program.name} {floor} or newer, and this computer has {listed.version}: "
+            f"update {program.name}"
+        )
+    return None
 
 
 def lists(plain: Sequence[Setup]) -> dict[str, adapter.Listed]:
@@ -263,24 +298,25 @@ def read(path: Path) -> tuple[Setup, ...]:
     return tuple(rows)
 
 
-def offered(rows: Iterable[Setup]) -> tuple[Setup, ...]:
-    """The rows a computer offers now: of those its launch can run, the first ``MOST``."""
-    return tuple(row for row in rows if row.unoffered() is None)[:MOST]
+def offered(rows: Iterable[Setup], room: bool) -> tuple[Setup, ...]:
+    """The rows a computer offers now, its labs in a ``room`` of ours or not: of those its launch
+    can run, the first ``MOST``."""
+    return tuple(row for row in rows if row.unoffered(room) is None)[:MOST]
 
 
-def said(rows: Iterable[Setup]) -> list[dict[str, str | None]]:
+def said(rows: Iterable[Setup], room: bool) -> list[dict[str, str | None]]:
     """What a computer says of its setups: each row it offers, as it says it."""
-    return [row.said for row in offered(rows)]
+    return [row.said for row in offered(rows, room)]
 
 
 def word(rows: Iterable[Setup], room: bool) -> dict[str, Any]:
     """What a computer says beside its presence, one message: each row it offers, as it says it
     (``setups``); of those, each it cannot run a lab on now, by its name, with why (``unready``);
     and whether it holds its labs in a ``room`` of ours."""
-    offering = offered(rows)
+    offering = offered(rows, room)
     return {
         "setups": [row.said for row in offering],
-        "unready": {row.name: why for row in offering if (why := row.unready()) is not None},
+        "unready": {row.name: why for row in offering if (why := row.unready(room)) is not None},
         "room": room,
     }
 
@@ -317,7 +353,13 @@ def chosen(rows: Sequence[Setup], named: str | None, program: adapter.Adapter) -
     if named is not None:
         return next((row for row in rows if row.name == named), None)
     return next(
-        (row for row in rows if row.name == program.command and row.harness == program.command),
+        (
+            row
+            for row in rows
+            if row.name == row.harness
+            and row.program is not None
+            and program in (row.program, row.program.acp)
+        ),
         None,
     )
 
@@ -360,6 +402,7 @@ __all__ = [
     "defaults",
     "lacks",
     "listing",
+    "needs",
     "lists",
     "offered",
     "read",

@@ -2,7 +2,7 @@
 
 The source of `rosadelmar`, the command a person runs on their own computer to work with
 [Rosadelmar](https://rosadelmar.com), and of rosa-local, its service there, which runs a research run's
-agents on the computer's own Codex or Claude Code login. `src/rosadelmar` is the command,
+agents on the computer's own Codex, Claude Code, Cursor or OpenCode login. `src/rosadelmar` is the command,
 `src/rosa_local` the service, and `requirements.txt` the libraries they import beyond Python's standard
 library, at the versions and hashes the release carries.
 

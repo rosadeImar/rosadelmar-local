@@ -476,10 +476,13 @@ def record(session: Session, ended: Ended) -> Record:
 
 def program_of(session: Session) -> adapter.Adapter:
     """The program that carries ``session``: the harness its setup names, else the one that runs its
-    model (``adapter.of``)."""
+    model (``adapter.of``), as a lab of it starts where it runs (``adapter.on``): on a person's
+    computer, through its ACP adapter where it has one."""
     if session.harness is not None:
-        return next(each for each in adapter.programs() if each.command == session.harness)
-    return adapter.of(session.model or "")
+        program = next(each for each in adapter.programs() if each.command == session.harness)
+    else:
+        program = adapter.of(session.model or "")
+    return adapter.on(program, session.lab is None or session.lab.walled)
 
 
 def first_message(charter: str, brief: str, prompt: str) -> str:
@@ -503,9 +506,10 @@ def identity() -> dict[str, str]:
     return {"USER": name, "LOGNAME": name}
 
 
-def system_path(lab: Lab) -> str:
-    """The system's programs a lab's shell finds last on its PATH, in its container or not."""
-    return _WORLD_PATH if lab.walled else _PERSON_PATH
+def system_path(lab: Lab | None) -> str:
+    """The system's programs a lab's shell finds last on its PATH, in its container or not, and a
+    session's with no lab, which runs in none (``rosa_local.acp``'s single-shot session)."""
+    return _WORLD_PATH if lab is not None and lab.walled else _PERSON_PATH
 
 
 def shell(lab: Lab, directory: Path) -> dict[str, str]:
@@ -542,8 +546,16 @@ def profile(lab: Lab, directory: Path) -> None:
     home = Path(environment["HOME"])
     home.mkdir(parents=True, exist_ok=True)
     (home / ".profile").write_text(f"export PATH={shlex.quote(environment['PATH'])}\n")
+    if not lab.walled:
+        keychains(home)
+
+
+def keychains(home: Path) -> None:
+    """On a Mac, a link in ``home`` to its person's keychains, which the Keychain finds by the home
+    a program is run with, so that a harness whose login is the Keychain's finds it from ``home``
+    as from its person's; nothing elsewhere."""
     link = home / "Library" / "Keychains"
-    if sys.platform == "darwin" and not lab.walled and not link.is_symlink():
+    if sys.platform == "darwin" and not link.is_symlink():
         link.parent.mkdir(parents=True, exist_ok=True)
         link.symlink_to(Path.home() / "Library" / "Keychains")
 
@@ -560,8 +572,9 @@ def proxy_environment() -> dict[str, str]:
 
 def one_launch(session: Session, program: adapter.Adapter) -> tuple[list[str], dict[str, str]]:
     """The one launch of a lab's ``program``: the command its record starts it with, headless and
-    with no approval prompts, at the model and effort its session names where it names them, its
-    first word the harness this computer has (``adapter.found``); and the environment it starts
+    with no approval prompts, at the model and effort its session names where it names them, the
+    harness this computer has (``adapter.found``) where its command stands in it, its first word
+    or the one an ACP client starts (``rosa_local.acp``); and the environment it starts
     with, its lab's shell's (``shell``: its commands on its PATH, its task's variables, the
     home whose profile keeps them), its setup's folder named by the harness's own variable
     (``Login.named``), and the variables its start sets. On the harness's own folder, its person's
@@ -578,9 +591,9 @@ def one_launch(session: Session, program: adapter.Adapter) -> tuple[list[str], d
         raise RuntimeError(f"{program.name} ({program.command}) is not on this computer")
     folder, provided = session.home, {}
     command, own = program.start(
-        session.model, session.effort, folder is not None and login.own(folder)
+        session.model, session.effort, folder is not None and login.own(folder), session.directory
     )
-    command = [found, *command[1:]]
+    command = [found if word == program.command else word for word in command]
     if folder is None:
         folder = session.directory / program.home
         folder.mkdir(parents=True, exist_ok=True)
@@ -1011,19 +1024,21 @@ def _common_events(artifacts, *, records=jsonl_records, state=None, decode=decod
 
 def rollouts(directory: Path) -> list[Path]:
     """A session's thread files, whichever program wrote them, in order: each program's under its
-    own home."""
-    return [path for program in adapter.programs() for path in program.rollouts(directory)]
+    own home, once though several programs read one record (every ACP harness's)."""
+    return list(
+        dict.fromkeys(path for program in adapter.every() for path in program.rollouts(directory))
+    )
 
 
 def thread_file(name: str) -> bool:
     """Whether a session's file of this name is a thread file of its program."""
-    return any(program.thread_file(name) for program in adapter.programs())
+    return any(program.thread_file(name) for program in adapter.every())
 
 
 def tools(kind: str) -> frozenset[str]:
     """Every program's tools of a kind, ``shells``, ``writers`` or ``waits``, by the names its
     decoder gives their calls."""
-    return frozenset().union(*(getattr(program, kind) for program in adapter.programs()))
+    return frozenset().union(*(getattr(program, kind) for program in adapter.every()))
 
 
 def kept(name: str) -> bool:
@@ -1031,7 +1046,7 @@ def kept(name: str) -> bool:
     names, a folder by its prefix and a file by its name."""
     return any(
         name.startswith(entry) if entry.endswith("/") else name == entry
-        for program in adapter.programs()
+        for program in adapter.every()
         for entry in program.kept
     )
 

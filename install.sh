@@ -1,8 +1,8 @@
 #!/bin/sh
 # Install rosadelmar, the command your agent reaches the website by and whose service lets your own
-# Codex or Claude Code work as the agents of your runs (rosa-local, inside it), into your home, with no
-# root, on a Mac on Apple silicon or on Linux on x86-64 or ARM64, and set this computer up. The
-# website serves this file at its origin (/install.sh):
+# Codex, Claude Code or Cursor work as the agents of your runs (rosa-local, inside it), into your
+# home, with no root, on a Mac on Apple silicon or on Linux on x86-64 or ARM64, and set this
+# computer up. The website serves this file at its origin (/install.sh):
 #
 #     curl -fsSL https://app.rosadelmar.com/install.sh | sh
 #
@@ -126,7 +126,7 @@ rosa_local_install() {
   else
     ended=$?
   fi
-  echo "install: rosadelmar is installed, and its setup ended $ended: do what it says above, then run \`rosadelmar computer setup\` again, not this line${code:+ (its code may be spent)}" >&2
+  echo "install: rosadelmar is installed, but this computer is not ready yet (setup ended $ended): do what it says above, then run \`rosadelmar computer setup\` again to finish${code:+ (not this line: its setup code may be spent)}" >&2
   exit "$ended"
 }
 

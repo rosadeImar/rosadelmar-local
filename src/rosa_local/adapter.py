@@ -77,7 +77,12 @@ class Login:
     its person's home (``default``: its own, where its person signed in); and, for a program that
     keeps its own folder's login in the Keychain under the service with no suffix, the variable
     that, set empty, keeps it there when its variable names that folder (``unsuffixed``), as a
-    lab's launch names it, whose ``HOME`` is its session's own."""
+    lab's launch names it, whose ``HOME`` is its session's own; the line of its vendor's own
+    installer, which lays its command in ``~/.local/bin``, where ``found`` looks, and which its
+    person runs: rosa-local installs nothing (``install``); whether the program adds the suffix
+    to its Keychain's service, false for one that keeps one login there whatever folder it is given
+    (``suffixed``: Cursor's); and, for an installer that lays its command in a folder of its own
+    under its person's home, that folder, where ``found`` looks too (``laid``: OpenCode's)."""
 
     file: str
     model: str
@@ -89,6 +94,9 @@ class Login:
     lasts: Callable[[Any], float | None] | None = None
     default: str | None = None
     unsuffixed: str | None = None
+    install: str | None = None
+    suffixed: bool = True
+    laid: str | None = None
 
     def own(self, home: Path) -> bool:
         """Whether ``home`` is the program's own folder of its person (``default``)."""
@@ -100,7 +108,7 @@ class Login:
         own folder's has no suffix, where its program keeps it so (``unsuffixed``)."""
         if self.keychain is None or KEYCHAIN is None:
             return None
-        if self.unsuffixed is not None and self.own(home):
+        if not self.suffixed or (self.unsuffixed is not None and self.own(home)):
             return self.keychain
         return f"{self.keychain}-{hashlib.sha256(str(home).encode()).hexdigest()[:8]}"
 
@@ -151,12 +159,22 @@ class Login:
 
 @dataclass(frozen=True, slots=True)
 class Listed:
-    """What a program says it runs, read with no model call: its own version, and each model its
+    """What a program says it runs, read with no model call: its own version, each model its
     own list names, with the oldest version of the program that runs that model (None where the
-    list names none)."""
+    list names none), and whose list it is, as the reason a model is missing from it says it
+    (``scope``): Codex's is its login's, so a model a ChatGPT login is not offered reads as that
+    and not as an old Codex; Claude Code's is Anthropic's catalog, the same for every login."""
 
     version: str
     models: Mapping[str, str | None]
+    scope: str
+
+
+# A JWT's shape, which a program's tokens that are JWTs are masked by: its header and claims are
+# each JSON, whose base64url begins `eyJ`, at the start of a run, so that neither words that hold
+# `eyJ` (surveyJan.2026.csv) nor a long run's backtracking match; the literal first, so that
+# Python's search for it stays fast.
+JWT = r"eyJ(?<![A-Za-z0-9_-]eyJ)[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}"
 
 
 def version(text: str) -> str | None:
@@ -211,16 +229,18 @@ class Adapter:
     launch: Callable[[Session], tuple[list[str], dict[str, str]]]
     # A lab's one launch (`session_program.one_launch`): given the model and the effort its session
     # names, None where it names none, the command that starts it headless, with no approval prompts
-    # and its own sandbox off, reading its first message on stdin, its first word its command, which
-    # a computer finds as it has it (``found``); and the variables its start sets. Given true where
-    # its setup's folder is its own (``Login.own``), its person's everyday one, it holds the
+    # and its own sandbox off, reading its first message on stdin, a word of it its command, which
+    # a computer finds as it has it (``found``): its first, or for an ACP harness the one the
+    # client of its turn starts (``rosa_local.acp``); and the variables its start sets. Given true
+    # where its setup's folder is its own (``Login.own``), its person's everyday one, it holds the
     # program's own switch that keeps out what its person set up there (their connectors, memory,
-    # instructions, hooks and plugins) and keeps the login. And, for a setup that names no folder,
+    # instructions, hooks and plugins) and keeps the login; and given the session's folder, where
+    # a client of ours keeps the session's record. And, for a setup that names no folder,
     # the folder of a session's own laid in its own way to call the provider this process's
     # environment names, its own web search on only where the lab's network reaches a host: given
     # the folder and the session, the variables its start then adds, a key among them, which no file
     # holds.
-    start: Callable[[str | None, str | None, bool], tuple[list[str], dict[str, str]]]
+    start: Callable[[str | None, str | None, bool, Path], tuple[list[str], dict[str, str]]]
     provided: Callable[[Path, Session], dict[str, str]]
     resume: Callable[[list[str], str], list[str]]
     thread_of: Callable[[Path], str | None]
@@ -288,15 +308,61 @@ class Adapter:
     # Its own words in what a lab's model is sent, as our end's read-back of what a lab is told
     # knows them.
     words: tuple[Words, ...]
+    # For a record of an ACP adapter (``rosa_local.acp``), the line that installs it, which its
+    # login's program's own (``Login.install``) does not, and the command of the harness it runs,
+    # which a computer needs too; None for one that is its own program.
+    install: str | None = None
+    harness: str | None = None
+    # The record its labs on a person's computer start as, unwalled, while our machines run its own
+    # launch: its harness through its ACP adapter (``on``); None where it is the one.
+    acp: Adapter | None = None
 
 
 def found(program: Adapter) -> str | None:
-    """Where this computer has ``program``: its command on this process's PATH, else in
-    ``~/.local/bin``, where its vendor's installer and rosa-local's own launchers lay theirs; None
-    where it has none. rosa-local lays none: on our machines a run's world holds it at the run's
-    pin."""
-    path = os.pathsep.join((os.environ.get("PATH", os.defpath), str(Path.home() / ".local/bin")))
-    return shutil.which(program.command, path=path)
+    """Where this computer has ``program``: its command where this computer has it (``where``), or
+    in the folder its vendor's installer lays it in (``Login.laid``); None where it has none.
+    rosa-local lays none: on our machines a run's world holds it at the run's pin."""
+    laid = None if program.login is None else program.login.laid
+    return where(program.command, *(() if laid is None else (Path.home() / laid,)))
+
+
+def where(command: str, *folders: Path) -> str | None:
+    """Where this computer has ``command``: on this process's PATH, else in ``~/.local/bin``, where
+    a vendor's installer and rosa-local's own launchers lay theirs, else in ``folders``; None where
+    it has none."""
+    looked = (
+        os.environ.get("PATH", os.defpath),
+        str(Path.home() / ".local/bin"),
+        *map(str, folders),
+    )
+    return shutil.which(command, path=os.pathsep.join(looked))
+
+
+def harness_of(program: Adapter) -> Adapter | None:
+    """The program an ACP adapter's record runs (``Adapter.harness``), whose command a computer
+    needs beside the adapter's; None for a record that is its own program."""
+    if program.harness is None:
+        return None
+    return next((each for each in programs() if each.command == program.harness), None)
+
+
+def on(program: Adapter, walled: bool) -> Adapter:
+    """The record a lab of ``program`` starts as: on a person's computer, unwalled, its ACP record
+    where it has one (``Adapter.acp``), else its own."""
+    return program if walled or program.acp is None else program.acp
+
+
+def every() -> tuple[Adapter, ...]:
+    """Every record a session may run on: each program's, and the ACP record its labs on a
+    person's computer start as (``on``)."""
+    return tuple(
+        dict.fromkeys(
+            record
+            for program in programs()
+            for record in (program, program.acp)
+            if record is not None
+        )
+    )
 
 
 # A Mac's platform as a task's image names the wheels it holds for one (``rosa_local.host._laid``):
@@ -305,12 +371,12 @@ PLATFORM = f"macos-{platform.machine()}" if sys.platform == "darwin" else None
 
 
 def programs() -> tuple[Adapter, ...]:
-    """Every session program: Codex, which runs every model no other lists, and Claude Code. The
-    rest of the table reads this list alone, so a test that replaces it stands another program
-    beside them."""
-    from rosa_local import claude_code, codex
+    """Every session program: Codex, which runs every model no other lists, Claude Code, and each
+    harness that speaks ACP, one row each (``rosa_local.acp``). The rest of the table reads this
+    list alone, so a test that replaces it stands another program beside them."""
+    from rosa_local import acp, claude_code, codex
 
-    return codex.ADAPTER, claude_code.ADAPTER
+    return codex.ADAPTER, claude_code.ADAPTER, *acp.ADAPTERS
 
 
 def _table() -> tuple[Adapter, dict[str, Adapter]]:
@@ -332,14 +398,31 @@ def of(model: str | None) -> Adapter:
     )
 
 
+def rule() -> str:
+    """The rule ``of`` keeps, in words a person reads: each program's word and the program its
+    models run on, and the one that runs every other model."""
+    default, prefixed = _table()
+    named = [
+        f"{'an' if prefix[0] in 'aeiou' else 'a'} {prefix} name on {program.name}"
+        for prefix, program in prefixed.items()
+    ]
+    return f"{', '.join(named)}, any other on {default.name}"
+
+
 def at(directory: Path) -> Adapter:
-    """The session program a session ran: the one whose command is the first word of its
-    ``command.json``, which every session writes before it launches, else Codex. A root sealed
-    before Claude Code ran a lab names Codex there."""
-    first = json.loads((directory / "command.json").read_text(encoding="utf-8"))[0]
+    """The session program a session ran: the one whose command is a word of its
+    ``command.json``, which every session writes before it launches (its first, or the harness an
+    ACP client starts), else Codex. A root sealed before Claude Code ran a lab names Codex there."""
+    words = {Path(word).name for word in json.loads((directory / "command.json").read_text())}
     default, prefixed = _table()
     return next(
-        (program for program in prefixed.values() if Path(first).name == program.command), default
+        (
+            record
+            for program in (*prefixed.values(), default)
+            for record in (program.acp, program)
+            if record is not None and record.command in words
+        ),
+        default,
     )
 
 
@@ -347,21 +430,30 @@ def reading(name: str) -> Adapter:
     """The program whose decoder reads a session's file of this name: the one whose thread file
     it is, else Codex's (its rollouts, and the stream of either program, which says nothing to
     another's decoder)."""
-    default, prefixed = _table()
-    return next((program for program in prefixed.values() if program.thread_file(name)), default)
+    default = _table()[0]
+    return next(
+        (record for record in every() if record is not default and record.thread_file(name)),
+        default,
+    )
 
 
 __all__ = [
+    "JWT",
     "Adapter",
     "Listed",
     "Login",
     "Script",
     "Words",
     "at",
+    "every",
     "found",
+    "harness_of",
     "of",
+    "on",
     "older",
     "programs",
     "reading",
+    "rule",
     "version",
+    "where",
 ]

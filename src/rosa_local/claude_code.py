@@ -44,7 +44,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-from rosa_local import lab_cli
+from rosa_local import acp, lab_cli
 from rosa_local import models as model_files
 from rosa_local.adapter import Adapter, Listed, Login, Words, found, version
 from rosa_local.codex import Provider
@@ -141,6 +141,8 @@ LOGIN = Login(
     # Set empty, it keeps the login of the folder its variable names under the service with no
     # suffix, its own folder's (2.1.217).
     unsuffixed="CLAUDE_SECURESTORAGE_CONFIG_DIR",
+    # Its native installer, which needs neither npm nor Homebrew.
+    install="curl -fsSL https://claude.ai/install.sh | bash",
 )
 # What `--bare` kept off and a turn outside it switches off (2.1.322): the settings of the user, the
 # project and the lab's folder, which would run their hooks and apply their variables; skills and
@@ -363,7 +365,9 @@ def launch(session: Session) -> tuple[list[str], dict[str, str]]:
     return command, environment
 
 
-def start(model: str | None, effort: str | None, persons: bool) -> tuple[list[str], dict[str, str]]:
+def start(
+    model: str | None, effort: str | None, persons: bool, directory: Path
+) -> tuple[list[str], dict[str, str]]:
     """A lab's one launch of Claude Code: ``claude -p``, its permission checks off, its stream in
     JSON lines, its first message on stdin, at the ``model`` and ``effort`` its session names where
     it names them, on a session id of its own, what its person set up kept out on a folder that is
@@ -389,7 +393,8 @@ def provided(folder: Path, session: Session) -> dict[str, str]:
     """``folder``, a session's own, where Claude Code keeps what it writes, its settings denying its
     web tools where the session's lab's network reaches no host; and the variables that give it
     the provider this process's environment names (its base URL and key), keep it to that provider
-    alone, and hold it to a window of 200,000 tokens (``_quiet``)."""
+    alone, hold it to a window of 200,000 tokens (``_quiet``), and, for a single-shot session
+    through its ACP adapter (``rosa_local.acp``), one try of each request, as Codex's has."""
     base_url, key = _provider(session)
     if session.lab is not None and not session.lab.network.reach:
         denied = {"permissions": {"deny": ["WebSearch", "WebFetch"]}}
@@ -403,6 +408,7 @@ def provided(folder: Path, session: Session) -> dict[str, str]:
         "DISABLE_ERROR_REPORTING": "1",
         "CLAUDE_CODE_DISABLE_FEATURE_FLAGS": "1",
         "CLAUDE_CODE_DISABLE_1M_CONTEXT": "1",
+        **({"CLAUDE_CODE_MAX_RETRIES": "1"} if session.lab is None else {}),
     }
 
 
@@ -428,7 +434,9 @@ def listed(path: str, folder: Path) -> Listed:
     number = version(said.stdout)
     if number is None:
         raise ValueError(f"claude --version says no version: {said.stdout.strip()!r}")
-    return Listed(number, catalogued(document))
+    return Listed(
+        number, catalogued(document), "the models Anthropic's catalog lists for Claude Code"
+    )
 
 
 def catalogued(document: Mapping[str, Any]) -> dict[str, str | None]:
@@ -764,6 +772,8 @@ def _answer(base: dict[str, Any], message: Mapping[str, Any], state: dict[str, A
                 "namespace": _GRADE.removesuffix("__") if name.startswith(_GRADE) else None,
                 "arguments": _typed(name, arguments),
             }
+        else:
+            yield {**base, "kind": "unread", "what": f"assistant {block.get('type')}"}
 
 
 _EXIT = re.compile(r"Exit code (\d+)")
@@ -1080,6 +1090,34 @@ def _request_differences(captured: list[dict[str, Any]], *, model: str, effort: 
 
 
 # What Claude Code provides, as the one record a session program is (``adapter.Adapter``).
+# Claude Code over ACP, which its labs on a person's computer start as while our machines run its
+# own launch (``Adapter.acp``): the ACP project's adapter, `claude-agent-acp` (0.114.0), which its
+# person installs beside Claude Code and which runs the Claude Code this computer has
+# (`CLAUDE_CODE_EXECUTABLE`, else its own), on the login of `CLAUDE_CONFIG_DIR`, in its mode with no
+# permission checks, its Bash tool's waits as its one launch sets them (``WAIT_MS``). It takes a
+# model's whole name, as it names it among its own. What keeps its person's own setup out is the
+# settings it opens a session with: none of the user's, the project's or the folder's; and what
+# gives a session no tools, none of Claude Code's own tools, its sub-agents (`Agent`) among them,
+# and no MCP server its folder names (`strictMcpConfig`, as its own launch's single-shot session
+# has `--strict-mcp-config`).
+ACP = acp.Harness(
+    name=NAME,
+    command="claude-agent-acp",
+    serve=(),
+    prefix="",
+    login=LOGIN,
+    ignored=acp.Ignored(meta={"claudeCode": {"options": {"settingSources": []}}}),
+    mode="bypassPermissions",
+    asking="default",
+    toolless=acp.Ignored(meta={"claudeCode": {"options": {"tools": [], "strictMcpConfig": True}}}),
+    install="npm install -g @agentclientprotocol/claude-agent-acp",
+    runs=("CLAUDE_CODE_EXECUTABLE", COMMAND),
+    provided=provided,
+    environment=lambda model, effort, persons, tools, directory: {
+        "BASH_DEFAULT_TIMEOUT_MS": str(WAIT_MS),
+        "BASH_MAX_TIMEOUT_MS": str(WAIT_MS),
+    },
+)
 ADAPTER = Adapter(
     name=NAME,
     command=COMMAND,
@@ -1162,6 +1200,7 @@ ADAPTER = Adapter(
             VIOLATIONS,
         ),
     ),
+    acp=acp.adapter(ACP),
 )
 
 

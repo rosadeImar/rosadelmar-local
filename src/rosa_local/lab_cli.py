@@ -382,7 +382,9 @@ def _work_parser(tool: Mapping[str, Any]):
     )
     command.add_argument("--cores", type=int, help="The cores its job holds: 1 unless given.")
     command.add_argument(
-        "--memory", type=_size, help="The memory its job may hold, 8G say: its cores' unless given."
+        "--memory",
+        type=_size,
+        help="The memory its job may hold, 8G say: your work's most unless given.",
     )
     command.add_argument(
         "--at",
@@ -791,8 +793,9 @@ def _followed(place: Mapping[str, Any], stream, connection, started: float) -> i
 def _end(place: Mapping[str, Any], result: Mapping[str, Any], seconds: float | None) -> int:
     """A work job's end, as the client shows it whether its command waited for it or ``result``
     read it later: what waits for the lab first, as every reply starts, the files it ended with
-    laid in the lab's folder, what it printed, its end line after ``seconds`` (``_ended``), and the
-    status the command ends with, its job's."""
+    laid in the lab's folder, what it printed, its end line after ``seconds`` (``_ended``), the
+    reply's note, which its session says once (the run's last hour among them), and the status the
+    command ends with, its job's."""
     sys.stderr.write(_waiting(result))
     sys.stderr.flush()
     back = _laid(
@@ -801,6 +804,8 @@ def _end(place: Mapping[str, Any], result: Mapping[str, Any], seconds: float | N
     _shown(result)
     status = result.get("returncode")
     sys.stderr.write(_ended(result, seconds, back))
+    if isinstance(result.get("note"), str):
+        sys.stderr.write(f"note: {result['note']}\n")
     sys.stderr.flush()
     if type(status) is not int:
         return 1
@@ -1024,11 +1029,11 @@ def _unwritten(command: str) -> str:
     return "\n".join(kept)
 
 
-def invocations(command: str) -> list[tuple[str, list[str]]]:
+def invocations(command: str, names: Collection[str] = POSITIONAL) -> list[tuple[str, list[str]]]:
     """The verbs a shell command runs, in the order it names them, each with the words it was
-    given: a simple command whose first word, past assignments and a shell's reserved words, is a
-    verb's name (``POSITIONAL``), outside any here-document's body. A command its shell could not
-    split names none."""
+    given: a simple command whose first word, past assignments and a shell's reserved words, is
+    one of ``names`` (a verb's, ``POSITIONAL``), outside any here-document's body. A command its
+    shell could not split names none."""
     try:
         lexer = shlex.shlex(_unwritten(command), posix=True, punctuation_chars=_PUNCTUATION)
         lexer.whitespace = " \t\r"
@@ -1047,7 +1052,7 @@ def invocations(command: str) -> list[tuple[str, list[str]]]:
             current.append(token)
         elif start and (token in _BEFORE or _ASSIGNMENT.match(token)):
             continue
-        elif start and token in POSITIONAL:
+        elif start and token in names:
             current = []
             found.append((token, current))
         start = False

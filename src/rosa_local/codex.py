@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import itertools
 import os
 import re
 import subprocess
@@ -27,8 +28,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-from rosa_local import lab_cli
-from rosa_local.adapter import Adapter, Listed, Login, Script, Words, found, version
+from rosa_local import acp, lab_cli
+from rosa_local.adapter import JWT, Adapter, Listed, Login, Script, Words, found, version
 from rosa_local.reading import jsonl_records
 from rosa_local.session_program import (
     Session,
@@ -76,6 +77,9 @@ IGNORED = (
 # Its tools by what a reader makes of them: the shell, the tools that write a lab's files, and
 # those that wait.
 SHELLS = frozenset({SCRIPT.command, *SCRIPT.shells, "local_shell_call"})
+# The response items that hold no call, reply or message of the loop's. One of no kind read here may
+# be a call, whose time would read as its model's, so it is an ``unread`` event.
+_READ = frozenset({"reasoning", "additional_tools", "compaction", "compaction_summary"})
 WRITERS = frozenset({SCRIPT.patch})
 WAITS = frozenset({SCRIPT.wait, SCRIPT.sleep})
 # Where its thread lives in its home, and what of its home a seal keeps: the thread, its
@@ -110,19 +114,14 @@ LOGIN = Login(
     file="auth.json",
     model="https://chatgpt.com/backend-api/codex",
     hosts=("auth.openai.com:443",),
-    # A JWT's header and claims are each JSON, whose base64url begins `eyJ`, at the start of a run,
-    # so that neither words that hold `eyJ` (surveyJan.2026.csv) nor a long run's backtracking
-    # match.
-    shapes=(
-        # The literal first, so that Python's search for it stays fast.
-        r"eyJ(?<![A-Za-z0-9_-]eyJ)[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}",
-        r"rt\.1\.[A-Za-z0-9_-]{150,}",
-    ),
+    shapes=(JWT, r"rt\.1\.[A-Za-z0-9_-]{150,}"),
     variable="CODEX_HOME",
     # By a code its person enters on another device, which needs no browser here.
     sign_in=("login", "--device-auth"),
     lasts=_lasts,
     default=".codex",
+    # Its standalone installer, which needs neither npm nor Homebrew.
+    install="curl -fsSL https://chatgpt.com/codex/install.sh | sh",
 )
 _PROVIDER = "rmd"
 _STREAM_IDLE_TIMEOUT_MS = 43_200_000
@@ -163,6 +162,17 @@ _SINGLE_SHOT_ENTRY = {
     "include_plugin_usage_instructions": False,
     "include_apps_usage_instructions": False,
     "default_reasoning_summary": "detailed",
+}
+# What gives a session of Codex no tools beside its model's entry with none (``_SINGLE_SHOT_ENTRY``,
+# without which 0.170.0 still offers its code mode's `exec` and `wait`): its features off, those
+# that add a tool among them, no sub-agents, no question to its user and no web search.
+_NO_TOOLS = {
+    "features": dict.fromkeys(_SINGLE_SHOT_FEATURES, False),
+    # No subagents: 0.170.0 deprecates `[features].multi_agent` for this, and says so in an error
+    # item each turn.
+    "agents": {"enabled": False},
+    "tools": {"experimental_request_user_input": {"enabled": False}},
+    "web_search": "disabled",
 }
 _CHECK_INSTRUCTIONS = "request check system prompt"
 _CHECK_PROMPT = "request check user message"
@@ -238,8 +248,21 @@ def listed(path: str, folder: Path) -> Listed:
         raise ValueError(f"codex --version says no version: {said.stdout.strip()!r}")
     entries = _catalog(path, dict(os.environ), folder)
     return Listed(
-        number, {slug: entry.get("minimal_client_version") for slug, entry in entries.items()}
+        number,
+        {slug: entry.get("minimal_client_version") for slug, entry in entries.items()},
+        f"the models Codex offers this {_login_kind(folder)}",
     )
+
+
+def _login_kind(folder: Path) -> str:
+    """The kind of login ``folder`` holds, as its person knows it, from its file's ``auth_mode``:
+    its list of models is that login's, and a ChatGPT login is offered fewer models than Codex
+    ships (Codex 0.173.0 refuses the others "when using Codex with a ChatGPT account")."""
+    try:
+        mode = json.loads((folder / LOGIN.file).read_text()).get("auth_mode")
+    except (OSError, ValueError, AttributeError):
+        mode = None
+    return {"chatgpt": "ChatGPT login", "apikey": "API-key login"}.get(mode, "login")
 
 
 def _catalog(path: str, environment: Mapping[str, str], home: Path) -> dict[str, Any]:
@@ -356,7 +379,6 @@ def _single_shot_config(session: Session, provider: Provider | None) -> dict[str
         "model_reasoning_summary": "detailed",
         "model_catalog_json": str(directory / "model-catalog.json"),
         "model_instructions_file": str(directory / "instructions.txt"),
-        "web_search": "disabled",
         "sandbox_mode": "read-only",
         "approval_policy": "never",
         "project_doc_max_bytes": 0,
@@ -364,11 +386,7 @@ def _single_shot_config(session: Session, provider: Provider | None) -> dict[str
         "include_permissions_instructions": False,
         "include_apps_instructions": False,
         "include_collaboration_mode_instructions": False,
-        "features": dict.fromkeys(_SINGLE_SHOT_FEATURES, False),
-        # No subagents: 0.170.0 deprecates `[features].multi_agent` for this, and says so in an
-        # error item each turn.
-        "agents": {"enabled": False},
-        "tools": {"experimental_request_user_input": {"enabled": False}},
+        **_NO_TOOLS,
         "skills": {"include_instructions": False, "bundled": {"enabled": False}},
         "analytics": {"enabled": False},
         "feedback": {"enabled": False},
@@ -512,7 +530,9 @@ def launch(session: Session) -> tuple[list[str], dict[str, str]]:
     return _prepare(session, session.provider or Provider.for_model(session.model))
 
 
-def start(model: str | None, effort: str | None, persons: bool) -> tuple[list[str], dict[str, str]]:
+def start(
+    model: str | None, effort: str | None, persons: bool, directory: Path
+) -> tuple[list[str], dict[str, str]]:
     """A lab's one launch of Codex: ``codex exec``, its approvals and its sandbox off, its stream in
     JSON lines, in a folder that need not be a Git repository's, its first message on stdin, at the
     ``model`` and ``effort`` its session names where it names them, what its person set up kept out
@@ -936,6 +956,8 @@ def decode(records, *, source, state=None):
                 }
             elif subtype == "tool_search_output":
                 yield {**base, "kind": "tool_listing", "tools": payload.get("tools", [])}
+            elif subtype not in _READ:
+                yield {**base, "kind": "unread", "what": f"{kind} {subtype}"}
         elif kind in {"error", "turn.failed"}:
             yield {
                 **base,
@@ -1143,6 +1165,62 @@ def _request_differences(captured: list[dict[str, Any]], *, model: str, effort: 
 
 
 # What Codex provides, as the one record a session program is (``adapter.Adapter``).
+# Codex over ACP, which its labs on a person's computer start as while our machines run its own
+# launch (``Adapter.acp``): the ACP project's adapter, `codex-acp` (2.13.0), which its person
+# installs beside Codex and which runs the Codex this computer has (`CODEX_PATH`, else its own), on
+# the login in `CODEX_HOME`, in its mode with no approvals and no sandbox. It gives Codex the
+# session's configuration it is started with (`CODEX_CONFIG`, ``_configured``).
+def _configured(
+    model: str | None, effort: str | None, persons: bool, tools: bool, directory: Path
+) -> dict[str, str]:
+    """What `codex-acp` gives each session of Codex: the model and effort it runs at, which a
+    session it goes on with must resume at, as Codex resolves them again as it resumes one and warns
+    in its reply where they differ; on its person's own folder, the features of what keeps their
+    setup out (``IGNORED``), since the `app-server` it starts takes no `--ignore-user-config`; and
+    to a session with no tools, none (``_NO_TOOLS``), its model's entry of this computer's Codex
+    catalog with none laid in its folder (``_SINGLE_SHOT_ENTRY``), as a single-shot session of
+    Codex's own launch has them."""
+    features = {
+        **(
+            {name: False for flag, name in itertools.pairwise(IGNORED) if flag == "--disable"}
+            if persons
+            else {}
+        ),
+        **({} if tools else _NO_TOOLS["features"]),
+    }
+    if not tools:
+        entry = _entry_of(model)
+        entry.update(_SINGLE_SHOT_ENTRY)
+        (directory / "model-catalog.json").write_text(json.dumps({"models": [entry]}))
+    config = {
+        **({"model": model} if model is not None else {}),
+        **({"model_reasoning_effort": effort} if effort is not None else {}),
+        **(
+            {}
+            if tools
+            else {**_NO_TOOLS, "model_catalog_json": str(directory / "model-catalog.json")}
+        ),
+        **({"features": features} if features else {}),
+    }
+    return {"CODEX_CONFIG": json.dumps(config)} if config else {}
+
+
+ACP = acp.Harness(
+    name=NAME,
+    command="codex-acp",
+    serve=(),
+    prefix="",
+    login=LOGIN,
+    mode="agent-full-access",
+    asking="read-only",
+    install="npm install -g @agentclientprotocol/codex-acp",
+    runs=("CODEX_PATH", COMMAND),
+    provided=provided,
+    environment=_configured,
+    # codex-acp ends a turn its provider refused as one its model answered, with Codex's error as
+    # the model's last words, to a client of protocol 1: a momentary refusal is one still.
+    fails=_REFUSED.pattern,
+)
 ADAPTER = Adapter(
     name=NAME,
     command=COMMAND,
@@ -1204,6 +1282,7 @@ ADAPTER = Adapter(
         ),
         Words("kept", "as each earlier message a compaction hands back, of its kind"),
     ),
+    acp=acp.adapter(ACP),
 )
 
 

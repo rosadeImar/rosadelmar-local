@@ -356,6 +356,9 @@ class Runs:
     ) -> None:
         self.directory, self.send, self.mask = session.directory, send, mask
         self.clone = (session.directory / "lab").resolve()
+        # The folders of the interpreter its lab's shell runs (`host._lab_python`), whose ``python``
+        # runs each job's body.
+        self.python = session.lab.python
         # The run's folder, which holds what a fetch may send.
         self.root = root.resolve()
         self.keep = root / KEEP / session.directory.name
@@ -601,9 +604,11 @@ class Runs:
         return None
 
     def _started(self, frame: Mapping[str, Any], folder: Path) -> subprocess.Popen[bytes]:
-        """Its process, in a group of its own: its ``argv``'s program from its source, by this
-        computer's Python, with its ``environment`` and this computer's folders where a sandbox
-        puts its own; the lab's own inputs are where its command's variables name them."""
+        """Its process, in a group of its own: its ``argv``'s program from its source, by the
+        interpreter its lab's shell runs, which the job body puts first on its command's PATH, so
+        that the command's ``python`` is its shell's, with its task's libraries; with its
+        ``environment`` and this computer's folders where a sandbox puts its own; the lab's own
+        inputs are where its command's variables name them."""
         environment = {
             **frame["environment"],
             "PATH": os.environ.get("PATH", os.defpath),
@@ -617,7 +622,7 @@ class Runs:
         stdout, stderr = frame["logs"]
         with (folder / stdout).open("wb") as out, (folder / stderr).open("wb") as err:
             return subprocess.Popen(
-                [sys.executable, "-I", str(source / program), *words],
+                [str(self.python[0] / "python"), "-I", str(source / program), *words],
                 cwd=source,
                 env=environment,
                 stdin=subprocess.DEVNULL,

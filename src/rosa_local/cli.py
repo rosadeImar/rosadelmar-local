@@ -115,16 +115,18 @@ def _step(as_json: bool, step: str, words: str) -> None:
 
 
 def sign_in(row: setups.Setup) -> None:
-    """Where ``row``'s folder holds no login, or one that has ended (``Login.live``), its harness's
-    own sign-in said (``setups.signing_in``), which its person runs: rosa-local signs nothing in."""
+    """Where this computer has ``row``'s harness (``setups.lacks``) and its folder holds no login,
+    or one that has ended (``Login.live``), its harness's own sign-in said
+    (``setups.signing_in``), which its person runs: rosa-local signs nothing in. Of a harness it
+    lacks it says nothing: the doctor says to install one where none is."""
     program = row.program
     if program is None or program.login is None or row.folder is None:
         return
-    if program.login.live(row.folder.absolute()):
+    if setups.lacks(program) is not None or program.login.live(row.folder.absolute()):
         return
     print(
-        f"rosadelmar: {row.name} is not signed in: sign in with "
-        f"`{setups.signing_in(program, row.folder)}`, then run `rosadelmar computer setup` again",
+        f"rosadelmar: {program.name} is installed but not signed in: sign in with "
+        f"`{setups.signing_in(program, row.folder)}`",
         file=sys.stderr,
         flush=True,
     )

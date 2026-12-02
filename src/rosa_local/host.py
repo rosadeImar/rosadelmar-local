@@ -54,10 +54,10 @@ dials the relay once (``rosa_local.relay.Computer``) and holds each run on that 
 which brings the list as it changes in place of its asking for it; a run refused for now (503) is
 asked for again by itself, and one refused otherwise is tried again at the next list, as on the
 first. Every lab our end starts it starts the one way (``Session.one_launch``, an ``open`` of
-``relay.WIRE`` 2): it runs the harness its setup names, as this computer has it and as the setup's
+``relay.WIRE`` 3): it runs the harness its setup names, as this computer has it and as the setup's
 folder sets it up, given its charter and brief as its first message
 (``session_program.one_launch``), and a computer without its harness rests it with why
-(``_unready``); a lab an older end opens, of a run started before every lab was, rests with why
+(``_unready``); a lab an older end opens, of a run whose labs started another way, rests with why
 (``_spoken``), and that end's sessions it never wakes are served.
 Each run's sessions' folders are under ``ROOT/RUN``, its labs on its setups' folders, and what it
 fetches in its cache (``--cache``, ``ROOT/.cache`` unless given, which every run of the computer
@@ -562,21 +562,20 @@ def _laid(
 def _spoken(opened: Mapping[str, Any]) -> str | None:
     """Why this rosa-local cannot serve an ``open`` in words its person acts on, or None: one whose
     run speaks a newer wire number than it does (``relay.WIRE``), or an older one's lab, an open
-    that says none being of an end before the number. Such a lab, a session its run wakes whose open
-    names its program's pin (``program``), was started the launch of before, its program laid at
-    that pin and a new brief put in place between its turns, neither of which this rosa-local does;
-    an older end's session its run never wakes, a single-shot one or a look, it serves as it does
-    its own, its pin unread."""
+    that says none being of an end before the number. Such a lab, a session its run wakes, was
+    started another way than this rosa-local starts one, so what came up of it here would be
+    refused there; an older end's session its run never wakes, a single-shot one or a look, it
+    serves as it does its own, its pin unread."""
     spoken = opened.get("wire", 0)
     if spoken > WIRE:
         return (
             f"its run speaks wire {spoken} and rosa-local {site.VERSION} speaks {WIRE}: "
             f"{UPDATE} to update it."
         )
-    if spoken < WIRE and opened["wakes"] and "program" in opened:
+    if spoken < WIRE and opened["wakes"]:
         return (
-            f"its run started before every lab was started one way, and rosa-local {site.VERSION} "
-            "serves such a lab no more."
+            f"its run started before labs were started as rosa-local {site.VERSION} starts them, "
+            "which serves such a lab no more: start a new run."
         )
     return None
 
@@ -596,7 +595,7 @@ def _unready(
     if session.one_launch and (lacked := setups.lacks(program)) is not None:
         return f"{lacked}."
     if row is not None and row.why is not None:
-        return f"{row.why}."
+        return f"{row.name}: {row.why}."
     if row is None or not session.signed_in or session.home is None:
         return None
     if (out := setups.signed_out(program, session.home)) is None:
@@ -1272,9 +1271,9 @@ async def _serve(
     named = opened["session"].get("setup")
     row = setups.chosen(rows, named, program)
     if session.one_launch and row is not None and row.program is not None:
-        # Started the one way, it runs the harness its setup names.
-        program = row.program
-        session = replace(session, harness=program.command)
+        # Started the one way, it runs the harness its setup names, as a lab of it starts here.
+        session = replace(session, harness=row.program.command)
+        program = session_program.program_of(session)
     session = replace(session, home=None if row is None else row.folder)
     if session.lab is not None:
         lab = session.lab

@@ -13,7 +13,9 @@ code, so that an agent reads what to do next from the code alone:
   its own folder): none's folder holds one, or each that does has ended
   by its own record (``Login.ends``: Claude's about 28 days after its sign-in), whose agents would
   rest not logged in: sign it in again, by its harness's own sign-in (``rosa-local setup`` says
-  it). A login's end is read from what its program stored, with no network and no
+  it); where none is installed, as on a clean computer, install one by its vendor's own installer
+  (``Login.install``) and sign it in, each command on a line of its own. A login's end is read
+  from what its program stored, with no network and no
   call of its program, whose own ``claude auth status`` and ``codex login status`` say signed in
   of a login that has ended;
 - 15 ``service``: no service of the person's serves (``rosa_local.service``: systemd's on Linux,
@@ -22,16 +24,19 @@ code, so that an agent reads what to do next from the code alone:
   never pair again for it;
 - 17 ``setups``: a file of the person's own setups lies beside the key (``rosa_local.setups.at``),
   which is retired, since the run sets each agent's model and effort, and which the host ignores:
-  delete it. It is the last of these, so that a version which retires it gets as far as the one
-  before it did (``rosa_local.update``).
+  delete it. It and the check after it are last of these, so that a version which adds one gets as
+  far as the one before it did (``rosa_local.update``);
+- 18 ``runnable``: a program is signed in, but the computer can run an agent on none of its setups,
+  as where Claude Code's ACP adapter is missing: install what each signed-in program lacks.
 
 All pass: it exits 0 and says each run the relay lists for the computer. Three checks more stop
 nothing and set no code, and the doctor's text says each as ``warn`` where it is not ``ok``.
-``offered``: which setups the computer offers its runs and can run an agent on now, a row of each
+``offered``, once a program is signed in, so that a computer with none hears 14's step alone:
+which setups the computer offers its runs and can run an agent on now, a row of each
 lab model each program lists among them (``rosa_local.setups.rows``), why each it offers cannot
-(``Setup.unready``: its harness is not on this computer, its folder holds no live login, or its
-program's own list does not run the row's model at its version), as its host says to its runs, and
-why each other is not offered (``Setup.unoffered``): its harness is none rosa-local runs.
+(``Setup.unready``: its folder holds no live login, or its program's own list does not run the
+row's model at its version), as its host says to its runs, and why each other is not offered
+(``Setup.unoffered``): its harness is none rosa-local runs, or is not on this computer.
 ``ended``, where one setup's login works and another's has ended, whose agents would rest: it says
 which, and how to sign it in again, in ``signed_in``'s words. And ``awake``: whether this computer
 is kept from sleeping while the host holds a session (``rosa_local.awake``), probed from the
@@ -53,15 +58,17 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from rosa_local import awake, host, setups, site
+from rosa_local import adapter, awake, host, setups, site
 from rosa_local.pair import KEY
 from rosa_local.relay import Unpaired, runs
 from rosa_local.setups import HOME
 from runtime._json import json
 
-ADDRESSES, KEY_MISSING, REFUSED, SIGNED_OUT, SERVICE_OFF, UNREACHED, RETIRED = range(11, 18)
+ADDRESSES, KEY_MISSING, REFUSED, SIGNED_OUT, SERVICE_OFF, UNREACHED, RETIRED, UNRUNNABLE = range(
+    11, 19
+)
 # The checks that stop the rest, in their order, and how far a computer that connected got.
-CHECKS = ("addresses", "key", "held", "signed_in", "service", "setups")
+CHECKS = ("addresses", "key", "held", "signed_in", "service", "setups", "runnable")
 CONNECTED = CHECKS.index("held") + 1
 
 
@@ -151,7 +158,6 @@ def check(key: Path, home: Path, service: bool = False) -> Report:
     report.passed("held", f"the relay holds {computer.get('name', 'this computer')}")
     report.runs = list(listed.get("runs") or [])
     rows = setups.defaults(home)
-    report.noted("offered", *_offered(setups.rows(home)))
     # Each setup signed in, with its login's end where its record gives one, and each whose login
     # there has ended; with how each signs in again, its harness's own sign-in (`signing_in`).
     signed: list[tuple[str, float | None]] = []
@@ -173,12 +179,7 @@ def check(key: Path, home: Path, service: bool = False) -> Report:
         if ended:
             report.fail("signed_in", SIGNED_OUT, again, why)
         else:
-            signing = "; ".join(
-                f"`{setups.signing_in(row.program, row.folder)}`"
-                for row in rows
-                if row.program is not None and row.program.login is not None
-            )
-            report.fail("signed_in", SIGNED_OUT, f"sign a harness in: {signing}")
+            report.fail("signed_in", SIGNED_OUT, *_unsigned(rows))
         return report
     report.passed(
         "signed_in",
@@ -186,6 +187,8 @@ def check(key: Path, home: Path, service: bool = False) -> Report:
     )
     if ended:
         report.noted("ended", False, f"{why}: {again}")
+    offering = setups.rows(home)
+    report.noted("offered", *_offered(offering))
     if service:
         from rosa_local import service as units
 
@@ -210,6 +213,11 @@ def check(key: Path, home: Path, service: bool = False) -> Report:
             f"setups.toml is retired: the run sets each agent's model and effort; delete {file}",
         )
         return report
+    if not any(row.unoffered(False) is None and row.unready(False) is None for row in offering):
+        names = {name for name, _ in signed}
+        lacking = [row for row in rows if row.name in names]
+        report.fail("runnable", UNRUNNABLE, *_unrunnable(lacking))
+        return report
     held, refused = awake.probe()
     if refused is None:
         report.noted("awake", True, f"it keeps this computer from {held} while agents work")
@@ -225,14 +233,76 @@ def check(key: Path, home: Path, service: bool = False) -> Report:
     return report
 
 
+def _unsigned(rows: tuple[setups.Setup, ...]) -> tuple[str, str]:
+    """What to do where no program here holds a login, and why: where none is installed, install
+    one, by its vendor's own installer, and sign it in; else sign in one that is, by its vendor's
+    own sign-in; then set up again, which also adds rosadelmar to it. Each command on a line of
+    its own, under the program it is for."""
+    rows = tuple(row for row in rows if row.program is not None and row.program.login is not None)
+    installed = tuple(row for row in rows if setups.lacks(row.program) is None)
+    shown = installed or rows
+    names = [row.program.name for row in shown]
+    # Where there are several, each program's name beside its first command.
+    width = max(len(name) for name in names) + 3 if len(shown) > 1 else 0
+    lines = []
+    for row in shown:
+        steps = [setups.signing_in(row.program, row.folder)]
+        if not installed:
+            # What a lab of it here needs: its harness, and its ACP adapter where it runs on one.
+            here = adapter.on(row.program, False)
+            steps[:0] = [line for _, _, line in setups.needs(here) if line]
+        label = f"{row.program.name}:" if width else ""
+        lines += [f"  {(label if n == 0 else ''):<{width}}{step}" for n, step in enumerate(steps)]
+    either = _either(names, "or")
+    enough = " (one is enough)" if len(shown) > 1 else ""
+    again = "then run `rosadelmar computer setup` again"
+    if installed:
+        are = "is" if len(installed) == 1 else "are"
+        why = f"{_either(names, 'and')} {are} installed but not signed in"
+        action = f"sign in to {either}{enough}, {again}:"
+    else:
+        why = f"no {either} is installed on this computer: your agents run on one of them"
+        action = f"install {either}{enough} and sign in to it, {again}:"
+    return "\n".join([action, *lines]), why
+
+
+def _unrunnable(rows: list[setups.Setup]) -> tuple[str, str]:
+    """What to do where no agent can run on any of the signed-in ``rows``, and why: install what
+    each lacks to run one here, its harness's ACP adapter among it."""
+    lines, why = [], []
+    for row in rows:
+        here = adapter.on(row.program, False)
+        lines += [
+            f"  {install}"
+            for _, part, install in setups.needs(here)
+            if install and adapter.found(part) is None
+        ]
+        why.append(f"{row.name}: {row.unoffered(False) or row.unready(False)}")
+    action = "install what is missing, then run `rosadelmar computer setup` again:"
+    return "\n".join([action, *lines]), "no agent can run here yet: " + "; ".join(why)
+
+
+def _either(names: list[str], word: str) -> str:
+    """``names`` as a person reads a list of them: ``A``, ``A or B``, ``A, B or C``."""
+    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} {word} {names[-1]}"
+
+
 def _offered(rows: tuple[setups.Setup, ...]) -> tuple[bool, str]:
-    """Whether the computer offers every one of its setups and can run an agent on each now; which
-    it offers, why each of those cannot run now, and why each other is not offered."""
-    offered = setups.offered(rows)
-    unready = {row.name: why for row in offered if (why := row.unready()) is not None}
-    said = [f"it offers {', '.join(row.name for row in offered) or 'none of its setups'}"]
-    said += [f"{name} cannot run now: {why}" for name, why in unready.items()]
-    said += [f"not {row.name}: {row.unoffered()}" for row in rows if row not in offered]
+    """Whether the computer offers every one of its setups and can run an agent on each now; those
+    it can, why each other it offers cannot now, and why each other is not offered."""
+    offered = setups.offered(rows, False)
+    # The doctor runs on a person's computer, whose labs it holds in no room of ours.
+    unready = {row.name: why for row in offered if (why := row.unready(False)) is not None}
+    ready = [row.name for row in offered if row.name not in unready]
+    said = [f"ready: {', '.join(ready) or 'none'}"]
+    # The rows of one why together: a program not signed in, or not here, and each of its models.
+    unoffered = {
+        row.name: f"not offered: {row.unoffered(False)}" for row in rows if row not in offered
+    }
+    alike: dict[str, list[str]] = {}
+    for name, why in {**unready, **unoffered}.items():
+        alike.setdefault(why, []).append(name)
+    said += [f"{', '.join(names)}: {why}" for why, names in alike.items()]
     return len(offered) == len(rows) and not unready, "; ".join(said)
 
 

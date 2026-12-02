@@ -56,7 +56,8 @@ before it, has no entry there.
 
 A computer beats on its one connection (``BEAT``), as it opens and every ``BEAT_SECONDS`` after:
 a computer asleep closes nothing, so the relay learns it went by its silence alone, and takes one
-that has beaten and then misses three beats as gone, telling each run it held that it is away. The
+that has beaten and then misses three beats as gone, telling each run it held that it is away and
+when it last beat (``since``, in milliseconds). The
 relay's answer to it says nothing this end reads.
 """
 
@@ -88,10 +89,11 @@ COMPUTER = "computer"
 # The number of what the two ends of a run's frames speak, raised only by a change an older end
 # cannot read: our end says it in each session's `open`, and a host
 # serves an open of its number or an older one (`rosa_local.host`), one that says none being of an
-# end before it, which speaks 1's frames. 2, a lab started the one way (`Session.one_launch`), which
-# our end says of such a session alone, saying 1 of every other, so that a host of 1 serves every
-# run of the launch of before.
-WIRE = 2
+# end before it, which speaks 1's frames. 2, a lab started the one way (`Session.one_launch`). 3, a
+# lab on a person's computer runs its harness over ACP, whose record is what comes up of it
+# (`rosa_local.acp`). Our end says it of a lab alone, saying one less of every other session, which
+# neither changed, so that a host of 2 serves those.
+WIRE = 3
 # The number of how a computer dials the relay, which is the dial's own and not the open's: raised
 # with ``WIRE``, every host of the number before would rest every lab of a run of this one. 1, a
 # connection for each run (``Relay``); 2, one for every run (``Computer``). The relay tells the two
@@ -268,6 +270,8 @@ class _Run:
         # that has said them, as it last said them, the setups it offers, which of those it cannot
         # run a lab on now with why, and whether it holds its labs in a room of ours.
         self.computers: dict[str, str] = {}
+        # Of each away by its silence, when it last beat, in milliseconds since the epoch.
+        self.since: dict[str, int] = {}
         self.offered: dict[str, list[dict[str, Any]]] = {}
         self.unready: dict[str, dict[str, str]] = {}
         self.room: dict[str, bool] = {}
@@ -425,6 +429,7 @@ class _Run:
     async def _took(self, said: dict[str, Any]) -> None:
         if "computers" in said:
             self.computers = dict(said["computers"])
+            self.since = dict(said.get("since", {}))
             self.offered = dict(said.get("setups", {}))
             self.unready = dict(said.get("unready", {}))
             self.room = dict(said.get("room", {}))

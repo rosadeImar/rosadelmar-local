@@ -15,6 +15,9 @@
         call one: read runs summary; `rosadelmar TOOL --help` says its arguments
     rosadelmar read RUN summary --wait ended
         wait until the run is over, however long it takes, then print its summary
+    rosadelmar upload TASK [FOLDER]
+        send an offered task's data files that have no URL, found in FOLDER by their SHA-256,
+        then ask `task.fetch`: `upload --help`
     rosadelmar computer setup [--code CODE]
         make this computer one that serves your runs' agents: pair it (by the page's setup code
         where it gave one), say each default setup's sign-in, turn its service on, and add
@@ -63,8 +66,10 @@ over HTTPS, or over HTTP on this computer's loopback, as a test's or a developme
 from __future__ import annotations
 
 import argparse
+import hashlib
 import http.client
 import io
+import itertools
 import os
 import re
 import shlex
@@ -76,6 +81,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Iterator
 from pathlib import Path
 
 from rosa_local.site import KEYED, ours
@@ -811,8 +817,8 @@ def joined(served: bool, as_json: bool) -> None:
     by hand, and none of it failing setup. Where it served, its last line says what to do next."""
     command, env = server_command()
     lines = [configured(agent, command, env) for agent in installed()] or [
-        "no agent this command knows (Codex or Claude Code) is installed here: once one is, "
-        "`rosadelmar connect --agent all` adds rosadelmar to it"
+        "no Codex or Claude Code is installed here to add rosadelmar to yet: "
+        "`rosadelmar computer setup` adds it once one is"
     ]
     if served:
         lines.append("next: start a new session of your agent and ask it to start a run")
@@ -890,6 +896,169 @@ def version() -> int:
     return 0
 
 
+UPLOAD = """\
+rosadelmar upload TASK [FOLDER] [--team TEAM]
+
+Sends an offered task's data files that have no URL (its [[data]] and [[environment.rows]] rows
+with none) to rosadelmar, then asks `task.fetch`, which brings the task's data into its cluster.
+
+It asks `task.upload` for a link to each file rosadelmar does not hold yet, finds that file in
+FOLDER (this folder unless named) by its SHA-256 and size, at its row's path or anywhere beneath,
+and sends it. A link takes that file's bytes alone, once, so a file of other bytes is never sent.
+A file it cannot find is named, and nothing is fetched until rosadelmar holds every one: run it
+again once they are there. Each file's line is on stderr, and on stdout `task.fetch`'s answer, or,
+where a file is missing, what was sent, kept and missing, as JSON.
+"""
+
+# The most of an answer's text one call of the site's `text` reads.
+TEXT_MOST = 40_000
+
+
+def _answer(tools: dict, given: dict) -> tuple[dict, str]:
+    """A request's line, and its answer's text whole: beside the line where it fits in one answer,
+    else read from the asker's log with `text`."""
+    text, failed = call(tools["ask"], given)
+    line, _, rest = text.partition("\n")
+    if failed:
+        raise Refused(text)
+    said = json.loads(line)
+    if said.get("state") != "done":
+        raise Refused(f"{given['verb']}: {said.get('state')}: {said.get('detail') or said}")
+    if rest or not isinstance(said.get("text"), list):
+        return said, rest
+    team = {"team": given["team"]} if "team" in given else {}
+    session = json.loads(call(tools["session"], team)[0])
+    log = "runs-requests" if session["staff"] else f"yours-{session['org']['id']}"
+    (at, size), parts = said["text"], []
+    while size > 0:
+        take = min(size, TEXT_MOST)
+        part, failed = call(tools["text"], {"log": log, "at": at, "size": take, **team})
+        if failed:
+            raise Refused(part)
+        parts.append(part)
+        at, size = at + take, size - take
+    return said, "".join(parts)
+
+
+def _found(folder: Path, entry: dict, digests: dict) -> Path | None:
+    """The file in `folder` that is `entry`'s, by its size and SHA-256: at one of its rows' paths,
+    else anywhere beneath, each file of that size hashed once (`digests`)."""
+
+    def digest(path: Path) -> str:
+        if path not in digests:
+            with path.open("rb") as handle:
+                digests[path] = hashlib.file_digest(handle, "sha256").hexdigest()
+        return digests[path]
+
+    def matches(path: Path) -> bool:
+        return path.is_file() and path.stat().st_size == entry["bytes"]
+
+    def beneath() -> Iterator[Path]:
+        for root, folders, names in os.walk(folder):
+            folders[:] = [one for one in folders if one != ".git"]
+            yield from (Path(root) / name for name in names)
+
+    at_rows = (folder / path for path in entry["paths"])
+    for path in itertools.chain(at_rows, beneath()):
+        if matches(path) and digest(path) == entry["sha256"]:
+            return path
+    return None
+
+
+def _sent(path: Path, entry: dict) -> tuple[int, str]:
+    """Send one file to its link: the status, and the store's words where it refused. Only the
+    link's own headers go with it, never this computer's key."""
+    with path.open("rb") as handle:
+        asked = urllib.request.Request(
+            entry["url"],
+            data=handle,
+            method="PUT",
+            headers={
+                **entry["headers"],
+                "Content-Length": str(entry["bytes"]),
+                "Content-Type": "application/octet-stream",
+            },
+        )
+        try:
+            with urllib.request.urlopen(asked, timeout=300) as reply:
+                return reply.status, ""
+        except urllib.error.HTTPError as reply:
+            return reply.code, reply.read().decode(errors="replace")
+        except (OSError, http.client.HTTPException) as error:
+            # No answer at all, which sends nothing: the same send may be made again.
+            return 0, f"{type(error).__name__}: {error}"
+
+
+def upload(argv: list[str]) -> int:
+    """`rosadelmar upload TASK [FOLDER]`: what `UPLOAD` says."""
+    if argv[:1] in (["-h"], ["--help"]):
+        print(UPLOAD)
+        return 0
+    parser = argparse.ArgumentParser(prog="rosadelmar upload", add_help=False)
+    parser.add_argument("task")
+    parser.add_argument("folder", nargs="?", default=".")
+    parser.add_argument("--team")
+    options = parser.parse_args(argv)
+    folder = Path(options.folder)
+    if not folder.is_dir():
+        raise Refused(f"{folder} is not a folder")
+    tools = {tool["name"]: tool for tool in mcp("tools/list", {})["tools"]}
+    team = {"team": options.team} if options.team else {}
+    asked = {"verb": "task.upload", "params": {"task": options.task}, **team}
+    said = json.loads(_answer(tools, asked)[1])
+    kept, sent, missing, failed, digests = list(said["kept"]), [], [], [], {}
+    for path in said["kept"]:
+        print(f"{path}: rosadelmar holds it already", file=sys.stderr)
+    entries, again = list(said["upload"]), True
+    while entries:
+        expired = []
+        for entry in entries:
+            named = ", ".join(entry["paths"])
+            found = _found(folder, entry, digests)
+            if found is None:
+                missing.append({key: entry[key] for key in ("paths", "sha256", "bytes")})
+                print(f"{named}: no file in {folder} of its size and SHA-256", file=sys.stderr)
+                continue
+            status, words = _sent(found, entry)
+            if status == 200:
+                sent.extend(entry["paths"])
+                print(f"{named}: sent from {found}", file=sys.stderr)
+            elif status == 412:
+                # Another send put the same bytes there first.
+                kept.extend(entry["paths"])
+                print(f"{named}: rosadelmar holds it already", file=sys.stderr)
+            elif status == 403 and again:
+                expired.append(entry["sha256"])
+            else:
+                failed.append({"paths": entry["paths"], "status": status, "said": words})
+                print(f"{named}: refused, HTTP {status}: {words}", file=sys.stderr)
+        # A link that ended before its file went is asked for again, once.
+        entries, again = [], False
+        if expired:
+            fresh = json.loads(_answer(tools, asked)[1])["upload"]
+            entries = [entry for entry in fresh if entry["sha256"] in expired]
+    if missing or failed:
+        print(
+            json.dumps(
+                {
+                    "task": options.task,
+                    "sent": sorted(sent),
+                    "kept": sorted(kept),
+                    "missing": missing,
+                    "failed": failed,
+                }
+            )
+        )
+        return 1
+    # A fetch still going answers where to read its line, which is no failure.
+    text, refused = call(
+        tools["ask"], {"verb": "task.fetch", "params": {"task": options.task}, **team}
+    )
+    line = text.partition("\n")[0]
+    print(line, file=sys.stderr if refused else sys.stdout)
+    return 1 if refused or json.loads(line).get("state") in ("refused", "failed", "unknown") else 0
+
+
 def main(argv: list[str]) -> int:
     if argv[:1] == ["--version"]:
         return version()
@@ -917,6 +1086,8 @@ def main(argv: list[str]) -> int:
         return rosa_local(argv)
     if argv[0] == "uninstall":
         return uninstall(argv[1:])
+    if argv[0] == "upload":
+        return upload(argv[1:])
     # `computer setup|status|doctor|service` are rosa-local's; `computer NAME=VALUE…` is the tool's,
     # as any tool.
     if argv[0] == "computer" and argv[1:2] and argv[1] in ROSA_LOCAL_VERBS:
