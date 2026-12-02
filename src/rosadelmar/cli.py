@@ -287,9 +287,13 @@ def usage(tool: dict) -> str:
 
 def call(tool: dict, given: dict) -> tuple[str, bool]:
     result = mcp("tools/call", {"name": tool["name"], "arguments": given}, tool["name"])
+    # A fault of the site's own, which its answer marks: the same call may be made again.
+    again = bool(result.get("_meta", {}).get("rosadelmar/again"))
     text = "\n".join(
         part["text"] for part in result.get("content", []) if part.get("type") == "text"
     )
+    if again:
+        raise Unreached(text)
     return text, bool(result.get("isError"))
 
 

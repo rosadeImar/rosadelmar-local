@@ -62,11 +62,13 @@ folder sets it up, given its charter and brief as its first message
 Each run's sessions' folders are under ``ROOT/RUN``, its labs on its setups' folders, and what it
 fetches in its cache (``--cache``, ``ROOT/.cache`` unless given, which every run of the computer
 shares). Its setups are the default rows, one for each program (``rosa_local.setups.defaults``),
-and never a file of its person's (``rosa_local.setups.at``, retired); it says the ones it
-offers, which of them it can run a lab on now and why not each other, and that it holds its labs in
-no room of ours (``rosa_local.setups.word``), on each run's connection, or once up its one
-connection, as each opens and again as they change. The key is the one the website gave the computer
-as its person paired it (``rosa_local.pair``), which opens the relay alone. It
+then one for each lab model each program it has lists with no model call, read again every
+``LISTING_SECONDS`` (``rosa_local.setups.rows``), and never a file of its person's
+(``rosa_local.setups.at``, retired); it says the ones it offers, which of them it can run a lab on
+now and why not each other, and that it holds its labs in no room of ours
+(``rosa_local.setups.word``), on each run's connection, or once up its one connection, as each opens
+and again as they change. The key is the one the website gave the computer as its person paired it
+(``rosa_local.pair``), which opens the relay alone. It
 keeps how it stands in ``ROOT/.serving.json`` (``SERVING``), replaced whole as it changes, for its
 person to read: the computer's name as the website keeps it, each run it was listed and where its
 connection stands, each session it holds and whether it is opening, working or resting, and why,
@@ -183,6 +185,9 @@ SERVING = ".serving.json"
 # How often a computer asks the relay for its person's runs that want it, and how often what it
 # keeps of how it stands is written again, where it changed.
 LIST_SECONDS = 30.0
+# How often a person's computer reads again what each program says it runs, with no model call,
+# for its rows of the lab models (``rosa_local.setups.rows``).
+LISTING_SECONDS = 600.0
 # How long a run the list says ended is served on: a person who leaves a run is listed it as ended
 # at once, before our end, which hears of it in seconds, has ended their labs, so those labs end
 # from our end, as a drain's do, and their ends come up before the run is let go: else a leaver's
@@ -581,7 +586,8 @@ def _unready(
 ) -> str | None:
     """Why ``session`` cannot start here that its first turn would not say, or None: the setup it
     names not among this computer's, its harness not on this computer where it is started the one
-    way (``rosa_local.setups.lacks``), or its program not signed in on the setup's folder
+    way (``rosa_local.setups.lacks``), its program's own list saying it does not run the setup's
+    model (``Setup.why``), or its program not signed in on the setup's folder
     (``rosa_local.setups.signed_out``), whose turn would start and fail as any failing turn does:
     the test this computer says of each setup before any lab is seated
     (``rosa_local.setups.word``)."""
@@ -589,6 +595,8 @@ def _unready(
         return f"this computer offers no setup named {named} now."
     if session.one_launch and (lacked := setups.lacks(program)) is not None:
         return f"{lacked}."
+    if row is not None and row.why is not None:
+        return f"{row.why}."
     if row is None or not session.signed_in or session.home is None:
         return None
     if (out := setups.signed_out(program, session.home)) is None:
@@ -1670,9 +1678,11 @@ async def _serving(arguments: argparse.Namespace, trying: Path | None = None) ->
     # When the hold of new turns for a newer release lapses, and the version whose hold lapsed,
     # which is tried at the next moment no session is mid-turn without holding them again first.
     held_until, lapsed = 0.0, None
-    # Its setups, one for each program, and what it last said of them and of what it can run now.
-    # A person's computer holds its labs in no room of ours.
+    # Its setups, one for each program and then one for each lab model each lists (`_listing`),
+    # and what it last said of them and of what it can run now. A person's computer holds its labs
+    # in no room of ours.
     arguments.setups, arguments.word = setups.defaults(setups.HOME), None
+    listing = asyncio.ensure_future(_listing(arguments))
     try:
         while True:
             if (now := setups.word(arguments.setups, room=False)) != arguments.word:
@@ -1762,10 +1772,20 @@ async def _serving(arguments: argparse.Namespace, trying: Path | None = None) ->
                 raise Unpaired(standing.revoked)
     finally:
         keeping.cancel()
+        listing.cancel()
         for task in served.values():
             task.cancel()
         if connection is not None:
             connection.cancel()
+
+
+async def _listing(arguments: argparse.Namespace) -> None:
+    """This computer's rows (``rosa_local.setups.rows``), read as it starts and again every
+    ``LISTING_SECONDS``: each session it opens from then on is served on them, and its list loop
+    says them as they change."""
+    while True:
+        arguments.setups = await asyncio.to_thread(setups.rows, setups.HOME)
+        await asyncio.sleep(LISTING_SECONDS)
 
 
 async def _listed(

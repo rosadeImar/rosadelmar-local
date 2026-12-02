@@ -26,8 +26,15 @@ machine's, offers that model at that effort alone, and one that names none, a pe
 its harness runs (``runs``), which its run deals among (``serving``). The doctor says why a row is
 not offered (``Setup.unoffered``).
 
+A person's computer says one row more for each lab model (``rosa_local.models``) of each program
+it has whose own list it reads (``Adapter.listed``, with no model call), named by the model, on
+that program's folder, naming no effort (``rows``): its run's agents of that model open on it
+(``serving``), so that a model the program does not run is said before any agent is seated.
+
 Of the rows it offers, it can run an agent on one now where this computer has its harness
-(``adapter.found``) and its folder holds a login (``Login.held``): the test an agent's open makes
+(``adapter.found``), its folder holds a login that has not ended by its own record (``Login.held``,
+``Login.ends``), and, on a row of a lab model, the program's list names that model and its version
+is not older than the one the model needs (``Setup.why``): the test an agent's open makes
 (``rosa_local.host``), made before any agent is seated, and why not for each other
 (``Setup.unready``), in words its person acts on and never its folder. Its host says them beside its
 setups, with whether it holds its agents in a room of ours (``word``): the run's machine's does, a
@@ -43,13 +50,15 @@ from __future__ import annotations
 
 import os
 import shlex
+import sys
+import time
 import tomllib
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from rosa_local import adapter
+from rosa_local import adapter, models
 from runtime._json import json
 
 # The name of a file of rows: the one our end writes for its run's machine, and the retired one
@@ -73,6 +82,8 @@ class Setup:
     folder: Path | None
     model: str | None = None
     effort: str | None = None
+    # Why its program's own list says it cannot run this row's model (``listing``), or None.
+    why: str | None = None
 
     @property
     def said(self) -> dict[str, str | None]:
@@ -106,11 +117,16 @@ class Setup:
     def unready(self) -> str | None:
         """Why its computer cannot run a lab on this row it offers now, in words its person acts on
         and never its folder, or None where it can: its harness is not on this computer
-        (``lacks``), or its folder holds no login of it (``signed_out``). A row that names no
-        folder runs on the model its service's environment names, and holds no login to check."""
+        (``lacks``), its folder holds no live login of it (``signed_out``), or its program's own
+        list says it does not run its model (``why``). A row that names no folder runs on the
+        model its service's environment names, and holds no login to check."""
         program = self.program
         assert program is not None, "a row it offers is of a program rosa-local runs"
-        return lacks(program) or (None if self.folder is None else signed_out(program, self.folder))
+        return (
+            lacks(program)
+            or (None if self.folder is None else signed_out(program, self.folder))
+            or self.why
+        )
 
 
 def lacks(program: adapter.Adapter) -> str | None:
@@ -125,12 +141,17 @@ def lacks(program: adapter.Adapter) -> str | None:
 
 
 def signed_out(program: adapter.Adapter, folder: Path) -> str | None:
-    """Why ``program`` cannot run on ``folder``: it holds no login of it (``Login.held``); None
-    where it holds one, or the program keeps none."""
+    """Why ``program`` cannot run on ``folder``: it holds no login of it (``Login.held``), or the
+    one it holds has ended by its own record (``Login.ends``), which the program's own status says
+    signed in all the same; None where it holds a live one, or the program keeps none."""
     login = program.login
-    if login is None or login.held(folder):
+    if login is None:
         return None
-    return f"{program.name} is not signed in: its folder holds no login"
+    if not login.held(folder):
+        return f"{program.name} is not signed in: its folder holds no login"
+    if (end := login.ends(folder)) is not None and end <= time.time():
+        return f"{program.name}'s login has ended: sign it in again"
+    return None
 
 
 def at(key: Path) -> Path:
@@ -147,6 +168,61 @@ def defaults(home: Path) -> tuple[Setup, ...]:
     return tuple(
         Setup(each.command, each.command, _default(each, home)) for each in adapter.programs()
     )
+
+
+def rows(home: Path) -> tuple[Setup, ...]:
+    """A person's computer's rows: its default rows (``defaults``), then one for each lab model of
+    each program it has whose own list it reads now (``listing``)."""
+    plain = defaults(home)
+    return plain + listing(plain, lists(plain))
+
+
+def listing(plain: Sequence[Setup], lists: Mapping[str, adapter.Listed]) -> tuple[Setup, ...]:
+    """For each of the ``plain`` rows whose program's own list ``lists`` holds, by its command, one
+    row for each lab model that program runs (``rosa_local.models``, ``adapter.of``), named by the
+    model, on the plain row's folder, naming no effort; with why it cannot run there where the list
+    names no such model, or names an oldest version of the program that runs it that is newer
+    than the program's own (``Setup.why``)."""
+    found = []
+    for row in plain:
+        program, listed = row.program, lists.get(row.harness)
+        if program is None or listed is None:
+            continue
+        for model in models.MODELS.values():
+            if model.state != models.LABS or adapter.of(model.name) is not program:
+                continue
+            why = None
+            if model.name not in listed.models:
+                why = f"{program.name} {listed.version} lists no model {model.name}"
+            elif (floor := listed.models[model.name]) is not None and adapter.older(
+                listed.version, floor
+            ):
+                why = (
+                    f"{model.name} needs {program.name} {floor} or newer, and this computer has "
+                    f"{listed.version}: update {program.name}"
+                )
+            found.append(Setup(model.name, row.harness, row.folder, model.name, None, why))
+    return tuple(found)
+
+
+def lists(plain: Sequence[Setup]) -> dict[str, adapter.Listed]:
+    """What each of the ``plain`` rows' programs this computer has and is signed in to says it runs
+    on that row's folder (``Adapter.listed``), by its command; a program whose list cannot be read
+    now is left out, and why goes to stderr."""
+    lists = {}
+    for row in plain:
+        program = row.program
+        path = None if program is None else adapter.found(program)
+        if program is None or path is None or row.folder is None:
+            continue
+        if signed_out(program, row.folder) is not None:
+            continue
+        try:
+            lists[row.harness] = program.listed(path, row.folder)
+        except Exception as error:  # noqa: BLE001 - a list it cannot read is none, as before it
+            said = getattr(error, "stderr", None) or ""
+            print(f"rosa-local: {program.name}'s list of models: {error} {said}", file=sys.stderr)
+    return lists
 
 
 def _default(program: adapter.Adapter, home: Path) -> Path:
@@ -283,8 +359,11 @@ __all__ = [
     "chosen",
     "defaults",
     "lacks",
+    "listing",
+    "lists",
     "offered",
     "read",
+    "rows",
     "runs",
     "said",
     "serving",

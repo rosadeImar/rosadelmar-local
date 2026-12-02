@@ -27,15 +27,16 @@ code, so that an agent reads what to do next from the code alone:
 
 All pass: it exits 0 and says each run the relay lists for the computer. Three checks more stop
 nothing and set no code, and the doctor's text says each as ``warn`` where it is not ``ok``.
-``offered``: which setups the computer offers its runs and can run an agent on now, why each it
-offers cannot (``Setup.unready``: its harness is not on this computer, or its folder holds no
-login), as its host says to its runs, and why each other is not offered (``Setup.unoffered``): its
-harness is none rosa-local runs. ``ended``, where one setup's login works and another's has ended,
-whose agents would rest: it says which, and how to sign it in again, in
-``signed_in``'s words. And ``awake``: whether this computer is kept from sleeping while the host
-holds a session (``rosa_local.awake``), probed from the doctor's own process, so that a doctor run
-over SSH may be refused what the service is given; it is not ``ok`` where the computer can sleep and
-is kept from less than its system's best.
+``offered``: which setups the computer offers its runs and can run an agent on now, a row of each
+lab model each program lists among them (``rosa_local.setups.rows``), why each it offers cannot
+(``Setup.unready``: its harness is not on this computer, its folder holds no live login, or its
+program's own list does not run the row's model at its version), as its host says to its runs, and
+why each other is not offered (``Setup.unoffered``): its harness is none rosa-local runs.
+``ended``, where one setup's login works and another's has ended, whose agents would rest: it says
+which, and how to sign it in again, in ``signed_in``'s words. And ``awake``: whether this computer
+is kept from sleeping while the host holds a session (``rosa_local.awake``), probed from the
+doctor's own process, so that a doctor run over SSH may be refused what the service is given; it is
+not ``ok`` where the computer can sleep and is kept from less than its system's best.
 
 Run as ``rosa-local doctor [--token-file KEY] [--service] [--json]``: with ``--json``, one
 object, ``{"ok", "failed": null | {"check", "code", "action", "reason"}, "checks": [{"check",
@@ -150,7 +151,7 @@ def check(key: Path, home: Path, service: bool = False) -> Report:
     report.passed("held", f"the relay holds {computer.get('name', 'this computer')}")
     report.runs = list(listed.get("runs") or [])
     rows = setups.defaults(home)
-    report.noted("offered", *_offered(rows))
+    report.noted("offered", *_offered(setups.rows(home)))
     # Each setup signed in, with its login's end where its record gives one, and each whose login
     # there has ended; with how each signs in again, its harness's own sign-in (`signing_in`).
     signed: list[tuple[str, float | None]] = []
@@ -212,8 +213,8 @@ def check(key: Path, home: Path, service: bool = False) -> Report:
     held, refused = awake.probe()
     if refused is None:
         report.noted("awake", True, f"it keeps this computer from {held} while agents work")
-    elif not awake.can_sleep():
-        report.noted("awake", True, "this computer cannot sleep")
+    elif (said := awake.wakeful(held)) is not None:
+        report.noted("awake", True, said)
     else:
         report.noted(
             "awake",

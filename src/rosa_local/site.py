@@ -45,7 +45,7 @@ RELAY = "wss://relay.rosadelmar.com"
 # it is built into. A release is a version: a change a computer must take
 # names a new one, and a build of the same version from a later commit is the same release to a
 # computer that holds it, which its package's SHA-256 alone tells apart.
-VERSION = "1.7.1"
+VERSION = "1.7.2"
 # How rosa-local names itself to the website and the relay, which hold its version against
 # `min_version` too: the relay refuses a computer below it as `outdated`.
 USER_AGENT = f"rosa-local/{VERSION}"

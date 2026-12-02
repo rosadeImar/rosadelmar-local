@@ -1,17 +1,19 @@
 """A session program as the harness uses it: one record of what its module provides (``Adapter``),
 which each program's module exports as its ``ADAPTER``, and the table of them: the program that
 runs a model (``of``), the one a session ran (``at``) and the one whose decoder reads a file
-(``reading``), and where a computer has a program (``found``). A record also holds what readers
-find of a program in what it wrote: its own words in what a lab's model is sent (``Words``), and,
-for a program whose model calls its tools from scripts, those scripts' names of its tools
-(``Script``); and a person's login to it, which a session in a home shared with others runs on
-(``Login``). rosa-local lays no program: a computer runs the one it has (``found``)."""
+(``reading``), and where a computer has a program (``found``) and what it says it runs there
+(``Listed``). A record also holds what readers find of a program in what it wrote: its own words in
+what a lab's model is sent (``Words``), and, for a program whose model calls its tools from
+scripts, those scripts' names of its tools (``Script``); and a person's login to it, which a session
+in a home shared with others runs on (``Login``). rosa-local lays no program: a computer runs the
+one it has (``found``)."""
 
 from __future__ import annotations
 
 import hashlib
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -147,6 +149,27 @@ class Login:
             return None
 
 
+@dataclass(frozen=True, slots=True)
+class Listed:
+    """What a program says it runs, read with no model call: its own version, and each model its
+    own list names, with the oldest version of the program that runs that model (None where the
+    list names none)."""
+
+    version: str
+    models: Mapping[str, str | None]
+
+
+def version(text: str) -> str | None:
+    """The version a program's ``--version`` says, its first dotted numbers, or None."""
+    found = re.search(r"\d+(?:\.\d+)+", text)
+    return None if found is None else found.group()
+
+
+def older(version: str, floor: str) -> bool:
+    """Whether ``version`` comes before ``floor``, each dotted numbers."""
+    return tuple(map(int, version.split("."))) < tuple(map(int, floor.split(".")))
+
+
 # The Keychain's command on a Mac, None elsewhere.
 KEYCHAIN = "/usr/bin/security" if sys.platform == "darwin" else None
 
@@ -233,6 +256,9 @@ class Adapter:
     # its own at the same paths; and a person's login, or None for a program that runs on none.
     thread_files: Callable[[Path, str], list[Path]]
     login: Login | None
+    # What it says it runs (``Listed``), read with no model call: given where this computer has it
+    # and the folder of the login it runs on; None where that could not be read.
+    listed: Callable[[str, Path], Listed | None]
     # The reader of its transcript: its decoder of a file's records into the common events, its
     # thread files and whether a name is one, the model instructions as it frames a lab's, what
     # its model said, the session's evidence, and what a call typed, ran and posted and what a
@@ -327,12 +353,15 @@ def reading(name: str) -> Adapter:
 
 __all__ = [
     "Adapter",
+    "Listed",
     "Login",
     "Script",
     "Words",
     "at",
     "found",
     "of",
+    "older",
     "programs",
     "reading",
+    "version",
 ]

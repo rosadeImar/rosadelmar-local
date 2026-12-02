@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Any
 
 from rosa_local import lab_cli
-from rosa_local.adapter import Adapter, Login, Script, Words, found
+from rosa_local.adapter import Adapter, Listed, Login, Script, Words, found, version
 from rosa_local.reading import jsonl_records
 from rosa_local.session_program import (
     Session,
@@ -214,18 +214,46 @@ def executable() -> str:
 def catalog() -> Mapping[str, Mapping[str, Any]]:
     """The installed Codex catalog; listing calls no provider."""
     with tempfile.TemporaryDirectory(prefix="codex-catalog-") as home:
-        result = subprocess.run(
-            [executable(), "debug", "models"],
-            capture_output=True,
-            text=True,
-            check=True,
-            timeout=120,
-            env={
-                "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
-                "HOME": home,
-                LOGIN.variable: home,
-            },
+        return _catalog(
+            executable(),
+            {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": home},
+            Path(home),
         )
+
+
+def listed(path: str, folder: Path) -> Listed:
+    """Codex's version, as ``path --version`` says it, and the models its catalog names for the
+    login in ``folder``, which it refreshes from that login's provider (else the one it ships),
+    each with the oldest Codex that runs it (``minimal_client_version``)."""
+    said = subprocess.run(
+        [path, "--version"],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=True,
+    )
+    number = version(said.stdout)
+    if number is None:
+        raise ValueError(f"codex --version says no version: {said.stdout.strip()!r}")
+    entries = _catalog(path, dict(os.environ), folder)
+    return Listed(
+        number, {slug: entry.get("minimal_client_version") for slug, entry in entries.items()}
+    )
+
+
+def _catalog(path: str, environment: Mapping[str, str], home: Path) -> dict[str, Any]:
+    """Each entry of the catalog the Codex at ``path`` prints (``codex debug models``) on the login
+    in ``home``, by its model."""
+    result = subprocess.run(
+        [path, "debug", "models"],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=120,
+        env={**environment, **LOGIN.named(home)},
+    )
     return {entry["slug"]: entry for entry in json.loads(result.stdout)["models"]}
 
 
@@ -1151,6 +1179,7 @@ ADAPTER = Adapter(
     clear_caches=clear_caches,
     thread_files=thread_files,
     login=LOGIN,
+    listed=listed,
     decode=decode,
     rollouts=rollouts,
     thread_file=thread_file,

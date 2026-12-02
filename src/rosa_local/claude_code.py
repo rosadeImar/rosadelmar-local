@@ -35,6 +35,7 @@ import shutil
 import subprocess
 import tempfile
 import threading
+import urllib.request
 import uuid
 from collections.abc import Iterator, Mapping
 from datetime import UTC, datetime, timedelta
@@ -45,7 +46,7 @@ from typing import Any
 
 from rosa_local import lab_cli
 from rosa_local import models as model_files
-from rosa_local.adapter import Adapter, Login, Words, found
+from rosa_local.adapter import Adapter, Listed, Login, Words, found, version
 from rosa_local.codex import Provider
 from rosa_local.reading import jsonl_records
 from rosa_local.session_program import (
@@ -115,6 +116,11 @@ def _lasts(stored: Any) -> float | None:
     return max(ends) / 1000
 
 
+# Anthropic's published catalog of Claude Code's models, which Claude Code reads itself (2.1.327):
+# each model names the oldest Claude Code that runs it, as a call of an older one is refused with
+# (`claude_code_version_too_old`). How long reading it, or Claude Code's version, may take.
+CATALOG = "https://downloads.claude.ai/model-catalog/v1/catalog.json"
+_LISTING_SECONDS = 30
 # A person's Claude login in a shared home: Claude Code writes `.credentials.json` by a rename,
 # calls its model at api.anthropic.com and refreshes at platform.claude.com, and its two tokens are
 # `sk-ant-oat01-` and `sk-ant-ort01-` and 95 more.
@@ -403,6 +409,37 @@ def provided(folder: Path, session: Session) -> dict[str, str]:
 def model(session: Session) -> str:
     """The base URL of the model a session's turns call."""
     return LOGIN.model if session.signed_in else _provider(session)[0]
+
+
+def listed(path: str, folder: Path) -> Listed:
+    """Claude Code's version, as ``path --version`` says it, and the models Anthropic's published
+    catalog of Claude Code names (``catalogued``), each with the oldest Claude Code that runs it.
+    The catalog names no account, so ``folder`` is not read."""
+    said = subprocess.run(
+        [path, "--version"],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=_LISTING_SECONDS,
+        check=True,
+    )
+    with urllib.request.urlopen(CATALOG, timeout=_LISTING_SECONDS) as response:
+        document = json.loads(response.read())
+    number = version(said.stdout)
+    if number is None:
+        raise ValueError(f"claude --version says no version: {said.stdout.strip()!r}")
+    return Listed(number, catalogued(document))
+
+
+def catalogued(document: Mapping[str, Any]) -> dict[str, str | None]:
+    """Each model the catalog ``document`` names for Claude Code (its ``cc`` surface) on
+    Anthropic's own API (``first_party``), with the oldest Claude Code that runs it."""
+    return {
+        model["id"]: model.get("min_claude_code_version")
+        for entry in document["surfaces"]["cc"]["model_selector_config"]
+        for model in entry["models"]
+        if "first_party" in model.get("offered_on", ())
+    }
 
 
 def resume(command: list[str], thread: str) -> list[str]:
@@ -1082,6 +1119,7 @@ ADAPTER = Adapter(
     clear_caches=clear_caches,
     thread_files=thread_files,
     login=LOGIN,
+    listed=listed,
     decode=decode,
     rollouts=rollouts,
     thread_file=thread_file,

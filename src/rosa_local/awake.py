@@ -19,8 +19,8 @@ started and then reads the host's pipe to its end: so the inhibitor goes as the 
 and as the host ends, however it ends. Neither keeps a computer awake whose lid is closed (a Mac's,
 or logind's lid switch, which ignores the lock unless its person set it not to).
 
-``probe`` and ``can_sleep`` are the doctor's: what this computer holds as a session opens, taken
-once and let go; and whether it can sleep at all, which many servers cannot.
+``probe`` and ``wakeful`` are the doctor's: what this computer holds as a session opens, taken
+once and let go; and why it does not sleep by itself, as many servers do not.
 """
 
 from __future__ import annotations
@@ -120,18 +120,40 @@ def probe() -> tuple[str | None, str | None]:
         awake.want(False)
 
 
-def can_sleep() -> bool:
-    """Whether this computer can sleep: no only where logind says so. A Mac, and a Linux whose
-    logind does not answer, can."""
-    if MAC:
-        return True
+# The sessions on this computer, one a line, and the kind of screen one is on.
+SESSIONS = ("loginctl", "list-sessions", "--no-legend")
+SESSION_TYPE = ("loginctl", "show-session", "--property=Type", "--value")
+# The kinds of screen a desktop's session is on, its sign-in screen's among them.
+DESKTOPS = {"x11", "wayland", "mir"}
+
+
+def _said(command: tuple[str, ...]) -> str | None:
+    """What a command that asks logind prints, or None where it does not answer."""
     try:
         asked = subprocess.run(
-            CAN_SUSPEND, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=10
+            command, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=10
         )
     except (OSError, subprocess.TimeoutExpired):
-        return True
-    return asked.stdout.strip() != 's "na"'
+        return None
+    return asked.stdout.strip() if asked.returncode == 0 else None
 
 
-__all__ = ["LINUX_WAYS", "MAC_WAYS", "Awake", "can_sleep", "probe"]
+def wakeful(held: str | None) -> str | None:
+    """Why this computer does not go to sleep by itself, as its person reads it, where it is kept
+    from ``held`` (``probe``); None where it may, or where nothing says. A Linux whose logind says
+    it cannot suspend cannot. One with no desktop has nothing that suspends it but logind's own
+    idle action, which the host's lock holds (``LINUX_WAYS``)."""
+    if MAC:
+        return None
+    if _said(CAN_SUSPEND) == 's "na"':
+        return "this computer cannot sleep"
+    sessions = _said(SESSIONS) if held is not None else None
+    if sessions is None:
+        return None
+    kinds = [_said((*SESSION_TYPE, line.split()[0])) for line in sessions.splitlines() if line]
+    if None in kinds or DESKTOPS & set(kinds):
+        return None
+    return "this computer has no desktop, so nothing puts it to sleep by itself"
+
+
+__all__ = ["LINUX_WAYS", "MAC_WAYS", "Awake", "probe", "wakeful"]
