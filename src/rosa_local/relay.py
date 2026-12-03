@@ -46,13 +46,15 @@ of one run, ``Computer.relay``), each message naming its run, and the relay pace
 across its runs. The frames a session's two ends say to each other are the same either way.
 
 A computer says what setups it offers beside its presence (``rosa_local.setups.word``), one message,
-``{"setups": [ROW, ...], "unready": {NAME: WHY}, "room": BOOL}``: the rows it offers, of those each
-it cannot run a lab on now with why, and whether it holds its labs in a room of ours. It says it as
-each connection opens and again as it changes (``say``): on wire 1 on each run's connection, and on
-wire 2 once, up its one connection. The relay keeps its newest word while the computer holds a
-run and tells our end each of its keys beside where the computer stands, by its person, which our
-end reads in ``offered``, ``unready`` and ``room``: a computer that has said none of a key, a host
-before it, has no entry there.
+``{"setups": [ROW, ...], "unready": {NAME: WHY}, "room": BOOL, "size": {"cores": N,
+"memory_bytes": N}}``: the rows it offers, of those each it cannot run a lab on now with why,
+whether it holds its labs in a room of ours, and, a person's, its logical CPUs and memory. It says
+it as each connection opens and again as it changes (``say``): on wire 1 on each run's connection,
+and on wire 2 once, up its one connection. The relay keeps its newest word while the computer holds
+a run and tells our end each of its keys beside where the computer stands, by its person, which our
+end reads in ``offered``, ``unready``, ``room`` and ``size``: a computer that has said none of a
+key, a host before it, has no entry there, nor does any computer where the relay passes none of
+it, as one before ``size`` does.
 
 A computer beats on its one connection (``BEAT``), as it opens and every ``BEAT_SECONDS`` after:
 a computer asleep closes nothing, so the relay learns it went by its silence alone, and takes one
@@ -268,13 +270,14 @@ class _Run:
         self._run = run
         # At our end, where each computer that has held the run stands, by its person; and, of each
         # that has said them, as it last said them, the setups it offers, which of those it cannot
-        # run a lab on now with why, and whether it holds its labs in a room of ours.
+        # run a lab on now with why, whether it holds its labs in a room of ours, and its size.
         self.computers: dict[str, str] = {}
         # Of each away by its silence, when it last beat, in milliseconds since the epoch.
         self.since: dict[str, int] = {}
         self.offered: dict[str, list[dict[str, Any]]] = {}
         self.unready: dict[str, dict[str, str]] = {}
         self.room: dict[str, bool] = {}
+        self.size: dict[str, dict[str, int]] = {}
         # Why the relay last turned this connection away while it dials again by itself, as it does
         # a computer whose run's machine has not dialled yet (503); None once it is connected.
         self.waiting: str | None = None
@@ -433,6 +436,7 @@ class _Run:
             self.offered = dict(said.get("setups", {}))
             self.unready = dict(said.get("unready", {}))
             self.room = dict(said.get("room", {}))
+            self.size = dict(said.get("size", {}))
             return
         end = said["end"]
         if "id" not in said:

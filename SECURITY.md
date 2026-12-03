@@ -26,7 +26,8 @@ vulnerability", and not in a public issue. We answer each report and say what we
 - **What leaves your computer.** What a lab writes in its folder (its transcript, its commits and
   its jobs' outputs) goes up to its run. Before it goes, each login token rosa-local knows the shape
   of (ChatGPT, Claude and Cursor logins, and OpenCode's sign-in with ChatGPT) is masked; an API key
-  is not.
+  is not. Beside it, the computer tells our relay which programs and models it can run, never their
+  folders, and how many logical CPUs and how much memory it has, which its labs are told.
 - **The key.** This computer's key, `~/.config/rosa-local/computer-key`, is readable by you alone.
   It is sent only to our site and relay, over HTTPS, and never on a redirect. A lab running as you
   can read it too, as it can anything of yours.

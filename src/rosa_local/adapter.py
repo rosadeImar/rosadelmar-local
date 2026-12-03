@@ -357,13 +357,14 @@ def harness_home(program: Adapter) -> str | None:
 
 def harness_file(name: str) -> Adapter | None:
     """The harness whose folder of its own in a session's home (``harness_home``) holds a session's
-    file of this name, or None. What a harness keeps there is its own, read for its usage alone
+    file of this name, by its path in that folder or in one that holds it (``acp.thread_file``), or
+    None. What a harness keeps there is its own, read for its usage alone
     (``session_program.priced``), and no thread of the session's."""
     return next(
         (
             harness_of(record)
             for record in every()
-            if (home := harness_home(record)) is not None and name.startswith(f"{home}/")
+            if (home := harness_home(record)) is not None and f"/{home}/" in f"/{name}"
         ),
         None,
     )

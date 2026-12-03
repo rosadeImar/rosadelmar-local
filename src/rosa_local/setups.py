@@ -312,12 +312,24 @@ def said(rows: Iterable[Setup], room: bool) -> list[dict[str, str | None]]:
 def word(rows: Iterable[Setup], room: bool) -> dict[str, Any]:
     """What a computer says beside its presence, one message: each row it offers, as it says it
     (``setups``); of those, each it cannot run a lab on now, by its name, with why (``unready``);
-    and whether it holds its labs in a ``room`` of ours."""
+    whether it holds its labs in a ``room`` of ours; and, where it holds them in none, as a
+    person's does, its logical CPUs and memory (``size``), which its labs share with its person and
+    are told of, since no room of ours divides it among them."""
     offering = offered(rows, room)
     return {
         "setups": [row.said for row in offering],
         "unready": {row.name: why for row in offering if (why := row.unready(room)) is not None},
         "room": room,
+        **({} if room else {"size": size()}),
+    }
+
+
+def size() -> dict[str, int]:
+    """This computer's logical CPUs, those its job queue shares out (``rosa_local.jobs``), and its
+    memory, in bytes."""
+    return {
+        "cores": os.cpu_count() or 1,
+        "memory_bytes": os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES"),
     }
 
 
@@ -412,6 +424,7 @@ __all__ = [
     "serving",
     "signed_out",
     "signing_in",
+    "size",
     "word",
     "write",
 ]

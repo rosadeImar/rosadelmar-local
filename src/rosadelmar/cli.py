@@ -18,6 +18,9 @@
     rosadelmar upload TASK [FOLDER]
         send an offered task's data files that have no URL, found in FOLDER by their SHA-256,
         then ask `task.fetch`: `upload --help`
+    rosadelmar play FOLDER
+        play a task's folder on this computer before you offer it: its starter and each program
+        its [target] try names, each one's score or why it was refused, sent nowhere: `play --help`
     rosadelmar computer setup [--code CODE]
         make this computer one that serves your runs' agents: pair it (by the page's setup code
         where it gave one), say each default setup's sign-in, turn its service on, and add
@@ -1066,6 +1069,11 @@ def main(argv: list[str]) -> int:
         print(__doc__)
         print(f"This is rosadelmar {__version__}.")
         return 0
+    if argv[0] == "play":
+        # It asks no site, so it needs neither a key nor ROSADELMAR_SITE.
+        from rosadelmar import play
+
+        return play.main(argv[1:])
     if not (SITE.startswith("https://") or ours(SITE)):
         raise Refused(
             f"ROSADELMAR_SITE is {SITE}: this computer's key goes only to a site over https://, "

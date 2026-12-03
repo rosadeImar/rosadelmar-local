@@ -61,7 +61,6 @@ _QUIET = frozenset(
         "current_mode_update",
         "config_option_update",
         "session_info_update",
-        "usage_update",
     }
 )
 
@@ -183,8 +182,10 @@ def rollouts(directory: Path) -> list[Path]:
 
 
 def thread_file(name: str) -> bool:
-    """Whether a file a session's folder names is its record."""
-    return name.startswith(THREAD) and name.removesuffix(".zst").endswith(".jsonl")
+    """Whether a file a session's folder names is its record: by its path in that folder, or in a
+    folder that holds it, as a run's evidence names it (``codex-sessions/PROPOSAL/...``), which the
+    run's profile reads (`research.researchers.shinka.reporting`)."""
+    return f"/{THREAD}" in f"/{name}" and name.removesuffix(".zst").endswith(".jsonl")
 
 
 def thread_files(home: Path, thread: str) -> list[Path]:
@@ -308,10 +309,11 @@ def decode(records, *, source, state=None):
     kind, or of another message, comes. A tool call is one call once it has ended, its reply beside
     it, and a shell's command, an edit's patch and each lab verb a command ran beside that; one
     still running when its turn's answer comes is a call with no reply. A turn's usage is its
-    prompt's answer's. ``state`` keeps what that takes between reads of a file as it grows: the
-    message in chunks, the calls not ended, the model and effort the session was set to, its
-    folder and the prompts not yet answered. A whole read (no ``state``) gives its last message
-    at its end."""
+    prompt's answer's, summed over its requests (``summed``); what its context holds, as each
+    ``usage_update`` says it, is a ``window``. ``state`` keeps what that takes between reads of a
+    file as it grows: the message in chunks, the calls not ended, the model and effort the session
+    was set to, its folder and the prompts not yet answered. A whole read (no ``state``) gives its
+    last message at its end."""
     whole = state is None
     state = {} if state is None else state
     calls: dict[str, dict[str, Any]] = state.setdefault("calls", {})
@@ -472,6 +474,18 @@ def decode(records, *, source, state=None):
             call.update({key: value for key, value in given.items() if value is not None})
             if call.get("status") in ("completed", "failed"):
                 yield from ended(calls.pop(identity), base)
+        elif kind == "usage_update":
+            # ACP's own usage, any agent's that sends it, as it sends it: the tokens its context
+            # holds of its window's, and what the session has cost so far, where it says that.
+            cost = update.get("cost") or {}
+            yield {
+                **base,
+                "kind": "window",
+                "used": update.get("used"),
+                "size": update.get("size"),
+                "cost": cost.get("amount"),
+                "currency": cost.get("currency"),
+            }
         elif kind is not None and kind not in _QUIET:
             yield {**base, "kind": "unread", "what": f"session/update {kind}"}
         elif origin == "agent" and method is None and message.get("id") in prompts:
@@ -483,6 +497,8 @@ def decode(records, *, source, state=None):
                 yield {
                     **base,
                     "kind": "usage",
+                    # A turn's, summed over its requests: no one request's context.
+                    "summed": True,
                     "response_id": f"{source}@{record['start']}",
                     "model": state.get("model"),
                     "effort": state.get("effort"),

@@ -757,16 +757,23 @@ def hold_thread(session: Session, program: adapter.Adapter) -> None:
     """In a shared home, the files of the session's thread, each a hard link at its own path in
     the session's own home, where a reader of a session's folder finds its thread: the shared home
     holds the rest, its login among it. After each turn, and on a person's computer before each
-    time what changed goes up (``rosa_local.host``), so that a turn's thread comes up as it runs."""
+    time what changed goes up (``rosa_local.host``), so that a turn's thread comes up as it runs.
+    An ACP adapter's harness's own thread, under the session's id, is held too, in the harness's
+    folder of the session's home (``adapter.harness_home``): its usage, a request a line, is what
+    prices the session and draws its responses (``priced``)."""
     thread = program.thread_of(session.directory) or session.thread
     if session.home is None or thread is None:
         return
-    own = session.directory / program.home
-    for path in program.thread_files(session.home, thread):
-        held = own / path
-        if not held.exists():
-            held.parent.mkdir(parents=True, exist_ok=True)
-            os.link(session.home / path, held)
+    held = [(program.home, program)]
+    if (harness := adapter.harness_of(program)) is not None:
+        held.append((adapter.harness_home(program), harness))
+    for home, holder in held:
+        own = session.directory / home
+        for path in holder.thread_files(session.home, thread):
+            kept = own / path
+            if not kept.exists():
+                kept.parent.mkdir(parents=True, exist_ok=True)
+                os.link(session.home / path, kept)
 
 
 async def _turn(
