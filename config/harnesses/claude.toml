@@ -1,0 +1,25 @@
+# Claude Code, through the ACP project's adapter. Its labs keep out its person's own settings, and the servers connected to
+# their claude.ai account, which are no settings'.
+word = "claude"
+names = ["@agentclientprotocol/claude-agent-acp"]
+ids = ["claude-acp"]
+command = "claude-agent-acp"
+chat = "CLAUDECODE"
+mode = "bypassPermissions"
+# It also takes a model's whole name, which its list gives another (`haiku` for `claude-haiku-5-5`).
+whole = false
+
+[meta.claudeCode.options]
+settingSources = []
+strictMcpConfig = true
+
+[env]
+CLAUDE_CONFIG_DIR = "~/.claude"
+# Its login on a Mac is the Keychain's, kept under no folder's name where this is empty.
+CLAUDE_SECURESTORAGE_CONFIG_DIR = ""
+BASH_DEFAULT_TIMEOUT_MS = "2147483647"
+BASH_MAX_TIMEOUT_MS = "2147483647"
+
+# The harness it runs, where this computer has it; its own copy otherwise.
+[runs]
+CLAUDE_CODE_EXECUTABLE = "claude"

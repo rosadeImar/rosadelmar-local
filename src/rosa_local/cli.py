@@ -4,14 +4,16 @@ Mac and on Linux:
 - ``rosa-local setup [--code CODE] [--name NAME] [--wait SECONDS] [--json]``: pairs the computer
   where it keeps no key, by the setup ``CODE`` the website's line carries where it has one and that
   code may pair (``pair.redeem``, no approval), else by its person's one browser step (``rosa-local
-  pair``); says the sign-in of each program whose own folder holds no login or one that has ended
-  (``sign_in``: its harness's own, which its person runs);
+  pair``); adds the harness whose chat runs it, where none is added yet (``_added``);
   serves as its person's service from its folders (``rosa-local service on``); and reads the doctor
   while it fails on what passes by itself (the service starting, the relay out of reach) until
   ``--wait`` has gone, exiting with its code. It reads no stdin, which under ``curl | sh`` is the
   script, and says each step as it begins, a line, or with ``--json`` as ``{"event": "step", "step",
   "said"}``; a step that fails says why and that ``rosa-local setup`` run again goes on from there,
   with ``--json`` as ``{"event": "failed", "error"}``;
+- ``rosa-local harness [add WORD [--yes] [--sign-in WAY] [-- COMMAND...] | remove WORD]``: the
+  harnesses this computer's agents run on (``rosa_local.harnesses``), each as it stands, one added,
+  renewed or removed;
 - ``rosa-local status [--json]``: the doctor's reading, its service's beside it;
 - ``rosa-local update [--now] [on|off]``: the newer release the relay names to this computer's key,
   which a key rosa-local carries signed, laid, one set aside here tried again, and left for its
@@ -27,20 +29,21 @@ Mac and on Linux:
 - ``rosa-local doctor``, ``rosa-local pair`` and ``rosa-local service on|off|status``: each its
   module's (``rosa_local.doctor``, ``rosa_local.pair``, ``rosa_local.service``), with its words.
 
-Its folders are the service's unless named (``rosa_local.service.ROOT``, ``CACHE``), its setups
-``rosa_local.setups.defaults``'s, and its key is ``rosa_local.pair.KEY``.
+Its folders are the service's unless named (``rosa_local.service.ROOT``, ``CACHE``), its setups the
+harnesses its person added (``rosa_local.harnesses``), and its key is ``rosa_local.pair.KEY``.
 """
 
 from __future__ import annotations
 
 import argparse
+import os
 import socket
 import subprocess
 import sys
 import time
 from pathlib import Path
 
-from rosa_local import doctor, host, pair, release, service, setups, site, update
+from rosa_local import doctor, harnesses, host, pair, release, service, site, update
 from rosa_local.relay import Unpaired
 from runtime._json import json
 
@@ -90,15 +93,13 @@ def setup(arguments: argparse.Namespace) -> int:
     folders = [Path(folder).expanduser().resolve() for folder in arguments.folders]
     for folder in folders:
         folder.mkdir(parents=True, exist_ok=True)
-    home = setups.HOME.expanduser()
-    for row in setups.defaults(home):
-        sign_in(row)
+    _added(arguments.json)
     _step(arguments.json, "service", "turning this computer's service on")
     service.on(service.arguments(*folders, key.resolve()))
     _step(arguments.json, "doctor", f"reading the doctor, for up to {arguments.wait:g} seconds")
     deadline = time.monotonic() + arguments.wait
     while True:
-        report = doctor.check(key, home, True)
+        report = doctor.check(key, True)
         if report.code not in WAITED or time.monotonic() >= deadline:
             break
         time.sleep(POLL_SECONDS)
@@ -114,27 +115,52 @@ def _step(as_json: bool, step: str, words: str) -> None:
         print(f"rosadelmar: {words}", flush=True)
 
 
-def sign_in(row: setups.Setup) -> None:
-    """Where this computer has ``row``'s harness (``setups.lacks``) and its folder holds no login,
-    or one that has ended (``Login.live``), its harness's own sign-in said
-    (``setups.signing_in``), which its person runs: rosa-local signs nothing in. Of a harness it
-    lacks it says nothing: the doctor says to install one where none is."""
-    program = row.program
-    if program is None or program.login is None or row.folder is None:
+def _added(as_json: bool) -> None:
+    """The harness whose chat runs this process added (``harnesses.chat``), where none is added yet
+    and one can be told, so that its person sets up once; a refusal said, stopping nothing, since
+    the doctor says what to do next."""
+    if harnesses.added() or harnesses.installed():
         return
-    if setups.lacks(program) is not None or program.login.live(row.folder.absolute()):
+    word = harnesses.chat(os.environ)
+    if word is None:
         return
-    print(
-        f"rosadelmar: {program.name} is installed but not signed in: sign in with "
-        f"`{setups.signing_in(program, row.folder)}`",
-        file=sys.stderr,
-        flush=True,
-    )
+    _step(as_json, "harness", f"adding {word}, the program you are using")
+    try:
+        harnesses.add(word)
+    except (harnesses.Refused, OSError) as error:
+        _step(as_json, "harness", f"{word} is not added: {error}")
+
+
+def harness(arguments: argparse.Namespace) -> int:
+    """This computer's harnesses: each as it stands, one added, or one removed."""
+    if arguments.act == "remove":
+        harnesses.remove(arguments.word)
+        print(f"rosadelmar: {arguments.word} is removed", flush=True)
+        return 0
+    if arguments.act == "add":
+        command = arguments.command[1:] if arguments.command[:1] == ["--"] else arguments.command
+        if arguments.sign_in is not None:
+            harnesses.sign_in(arguments.word, arguments.sign_in)
+        added, said = harnesses.add(arguments.word, command, yes=arguments.yes)
+        print(f"rosadelmar: {added.word} is added\n{doctor.stood(added, said)}", flush=True)
+        return 0 if said.why is None else doctor.UNRUNNABLE
+    here = [(each, harnesses.check(each)) for each in harnesses.added()]
+    if arguments.json:
+        for each, said in here:
+            row = {"word": each.word, "works": said.why is None, "why": said.why}
+            row |= {"name": said.name or each.name, "version": said.version}
+            print(json.dumps({**row, "models": list(said.models)}), flush=True)
+    else:
+        for each, said in here:
+            print(f"{each.word}: " + doctor.stood(each, said).replace("\n", "\n     "))
+        if not here:
+            print(f"no harness is added: {doctor.ADD}")
+    return 0
 
 
 def status(arguments: argparse.Namespace) -> int:
     """The doctor's reading and the service's, and the doctor's code."""
-    report = doctor.check(pair.KEY.expanduser(), setups.HOME.expanduser(), True)
+    report = doctor.check(pair.KEY.expanduser(), True)
     _said(report, arguments.json, service=service.status())
     return report.code
 
@@ -203,7 +229,7 @@ def updated(arguments: argparse.Namespace) -> int:
     mid = host.turning(service.served().expanduser() / host.SERVING) if running else 0
     if mid:
         print(f"rosadelmar update: {mid} agent(s) mid-turn here, each told its turn was cut")
-    if (reach := doctor.measured(key, setups.HOME.expanduser())) is None:
+    if (reach := doctor.measured(key)) is None:
         print(
             "rosadelmar update: the doctor could not read this computer now (the relay out of "
             "reach, or its own failure above): try again later",
@@ -298,10 +324,28 @@ def main(argv: list[str] | None = None, prog: str = "rosa-local") -> None:
         help="try it now, cutting every turn under way, whose agent is told so",
     )
     updating.set_defaults(json=False)
+    has = verbs.add_parser(
+        "harness",
+        help="the programs your agents run on here: list them, add WORD, remove WORD",
+        description="The programs your agents run on here, each one that speaks the Agent Client "
+        "Protocol (ACP). With nothing: each as it stands, with its models. `add claude` fetches "
+        "one from ACP's registry; `add hermes -- hermes acp` adds one installed here already, by "
+        "its own command; adding one again renews it.",
+    )
+    has.add_argument("act", nargs="?", choices=["add", "remove"])
+    has.add_argument("word", nargs="?", help="its word: claude, codex, cursor, opencode, any other")
+    has.add_argument(
+        "--yes", action="store_true", help="add one that is new to rosadelmar, as it says"
+    )
+    has.add_argument("--sign-in", metavar="WAY", help="sign it in first, by one of its own ways")
+    has.add_argument("--json", action="store_true", help="JSON lines for an agent")
+    has.add_argument("command", nargs=argparse.REMAINDER, help="-- its own command")
     for name in VERBS:
         verbs.add_parser(name, help=f"rosa-local {name} --help says")
     arguments = parser.parse_args(given)
-    run = {"setup": setup, "status": status, "update": updated}[arguments.verb]
+    if arguments.verb == "harness" and arguments.act and not arguments.word:
+        parser.error("give its word: claude, codex, cursor, opencode, any other")
+    run = {"setup": setup, "status": status, "update": updated, "harness": harness}[arguments.verb]
     try:
         code = run(arguments)
     except (pair.Ended, Unpaired, OSError, ValueError, subprocess.CalledProcessError) as error:
@@ -316,7 +360,7 @@ def main(argv: list[str] | None = None, prog: str = "rosa-local") -> None:
     sys.exit(code)
 
 
-__all__ = ["main", "notice", "paired", "setup", "sign_in", "status", "updated"]
+__all__ = ["harness", "main", "notice", "paired", "setup", "status", "updated"]
 
 
 if __name__ == "__main__":

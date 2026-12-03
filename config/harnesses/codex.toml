@@ -1,0 +1,40 @@
+# Codex, through the ACP project's adapter, on its person's own folder, in its mode with no approvals and no sandbox.
+word = "codex"
+names = ["@agentclientprotocol/codex-acp"]
+ids = ["codex-acp"]
+command = "codex-acp"
+chat = "CODEX_*"
+mode = "agent-full-access"
+# It ends a turn its provider refused for a moment as one its model answered, Codex's error its last words, which are asked
+# again as a refusal is: after a 429, which Codex does not retry, or a 5xx it kept getting.
+fails = 'exceeded retry limit, last status: (?:429|5\d\d)\b'
+
+# And before every error of Codex's it says that its thread failed (codex-acp 2.13.0 on Codex 0.172, which ends a 400, 403, 404,
+# 500 and 503 so in words `fails` does not name), so that its words fail the turn whatever they are. Both go once codex-acp
+# answers a failed prompt with an error.
+[failing]
+sessionUpdate = "session_info_update"
+_meta.codex.threadStatus.type = "systemError"
+
+[env]
+CODEX_HOME = "~/.codex"
+
+# A session it goes on with must resume at the model and effort it began at. Its app server takes no switch that keeps its
+# person's own setup out, so each feature of it is off.
+[env.CODEX_CONFIG]
+model = "{model}"
+model_reasoning_effort = "{effort}"
+
+[env.CODEX_CONFIG.features]
+apps = false
+plugins = false
+remote_plugin = false
+
+# Each MCP server its person set up, off by its name: what it is given is added to what their file holds.
+[off]
+file = "~/.codex/config.toml"
+table = "mcp_servers"
+into = "CODEX_CONFIG"
+
+[runs]
+CODEX_PATH = "codex"

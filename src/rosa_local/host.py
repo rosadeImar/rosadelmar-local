@@ -4,10 +4,9 @@
 ``serve`` lays the folders ``open`` names under this computer's ``root``, around what it holds of
 them, and opens the session from its document, at the model and effort it names, with this
 computer's provider or on one of its setups (``rosa_local.setups``): the one the session names, else
-the one named for its program, whose folder holds that program's login (on a person's computer the
-program's own, ``~/.codex``, ``~/.claude``: ``rosa_local.setups.defaults``), and a socket of its
-own, a bridge that
-carries each connection to our end's socket, which its lab's verbs, its Git and its client (or a
+the one named for its program (on a person's computer the harness they added,
+``rosa_local.harnesses``), and a socket of its own, a bridge that carries each connection to our
+end's socket, which its lab's verbs, its Git and its client (or a
 look's grader) reach. A lab our end sends unwalled (``Lab.walled`` false), a person's, has no
 container of ours: its program runs as the computer's person's own process in its folder, with its
 session's environment, and whatever holds it is what its person sets up; its task's files are where
@@ -54,18 +53,17 @@ dials the relay once (``rosa_local.relay.Computer``) and holds each run on that 
 which brings the list as it changes in place of its asking for it; a run refused for now (503) is
 asked for again by itself, and one refused otherwise is tried again at the next list, as on the
 first. Every lab our end starts it starts the one way (``Session.one_launch``, an ``open`` of
-``relay.WIRE`` 3): it runs the harness its setup names, as this computer has it and as the setup's
-folder sets it up, given its charter and brief as its first message
-(``session_program.one_launch``), and a computer without its harness rests it with why
+``relay.WIRE`` 3): it runs the harness its setup names, as its person added it there
+(``rosa_local.harnesses``), given its charter and brief as its first message
+(``session_program.one_launch``), and a computer whose harness does not start rests it with why
 (``_unready``); a lab an older end opens, of a run whose labs started another way, rests with why
 (``_spoken``), and that end's sessions it never wakes are served.
-Each run's sessions' folders are under ``ROOT/RUN``, its labs on its setups' folders, and what it
+Each run's sessions' folders are under ``ROOT/RUN``, and what it
 fetches in its cache (``--cache``, ``ROOT/.cache`` unless given, which every run of the computer
-shares). Its setups are the default rows, one for each program (``rosa_local.setups.defaults``),
-then one for each lab model each program it has lists with no model call, read again every
-``LISTING_SECONDS`` (``rosa_local.setups.rows``), and never a file of its person's
-(``rosa_local.setups.at``, retired); it says the ones it offers, which of them it can run a lab on
-now and why not each other, and that it holds its labs in no room of ours
+shares). Its setups are one row for each harness its person added, each started with no model call
+as it starts, as one is added and every ``LISTING_SECONDS`` (``rosa_local.setups.persons``); it says
+them, which of them it can run a lab on now and why not each other, what each harness says of
+itself, its models among it, and that it holds its labs in no room of ours
 (``rosa_local.setups.word``), on each run's connection, or once up its one connection, as each opens
 and again as they change. The key is the one the website gave the computer as its person paired it
 (``rosa_local.pair``), which opens the relay alone. It
@@ -147,6 +145,7 @@ from rosa_local import (
     awake,
     carriage,
     erofs,
+    harnesses,
     jobs,
     lab_cli,
     mask,
@@ -185,9 +184,11 @@ SERVING = ".serving.json"
 # How often a computer asks the relay for its person's runs that want it, and how often what it
 # keeps of how it stands is written again, where it changed.
 LIST_SECONDS = 30.0
-# How often a person's computer reads again what each program says it runs, with no model call,
-# for its rows of the lab models (``rosa_local.setups.rows``).
+# How often a person's computer starts each of its harnesses again, with no model call, for what it
+# says of them (``rosa_local.setups.persons``).
 LISTING_SECONDS = 600.0
+# How often it looks whether a harness was added, renewed or removed.
+HARNESS_SECONDS = 2.0
 # How long a run the list says ended is served on: a person who leaves a run is listed it as ended
 # at once, before our end, which hears of it in seconds, has ended their labs, so those labs end
 # from our end, as a drain's do, and their ends come up before the run is let go: else a leaver's
@@ -580,31 +581,18 @@ def _spoken(opened: Mapping[str, Any]) -> str | None:
     return None
 
 
-def _unready(
-    session: Session, program: adapter.Adapter, named: str | None, row: setups.Setup | None
-) -> str | None:
-    """Why ``session`` cannot start here that its first turn would not say, or None: the setup it
-    names not among this computer's, its harness not on this computer where it is started the one
-    way (``rosa_local.setups.lacks``), its program's own list saying it does not run the setup's
-    model (``Setup.why``), or its program not signed in on the setup's folder
-    (``rosa_local.setups.signed_out``), whose turn would start and fail as any failing turn does:
-    the test this computer says of each setup before any lab is seated
-    (``rosa_local.setups.word``)."""
+def _unready(named: str | None, row: setups.Setup | None) -> str | None:
+    """Why a lab cannot start here that its first turn would not say, or None: the setup it names
+    not among this computer's, or its harness not starting as it was last started (``Setup.why``),
+    and not now either."""
     if named is not None and row is None:
         return f"this computer offers no setup named {named} now."
-    if session.one_launch and (lacked := setups.lacks(program)) is not None:
-        return f"{lacked}."
-    if row is not None and row.why is not None:
-        return f"{row.name}: {row.why}."
-    if row is None or not session.signed_in or session.home is None:
+    if row is None or row.why is None:
         return None
-    if (out := setups.signed_out(program, session.home)) is None:
-        return None
-    # Its folder is its person's, and the words go up: `rosadelmar computer doctor` names it there.
-    return (
-        f"{out}, on its setup {row.name}. `rosadelmar computer doctor` on its computer says the "
-        "command that signs it in."
-    )
+    harness = harnesses.named(row.harness)
+    why = row.why if harness is None else harnesses.check(harness).why
+    # `rosadelmar computer harness` on its computer says the same, and what to do.
+    return None if why is None else f"{row.name}: {why}."
 
 
 # The Python this process runs, rosa-local's own, whose minor version a task's libraries must be
@@ -1270,7 +1258,7 @@ async def _serve(
     program = session_program.program_of(session)
     named = opened["session"].get("setup")
     row = setups.chosen(rows, named, program)
-    if session.one_launch and row is not None and row.program is not None:
+    if session.one_launch and row is not None:
         # Started the one way, it runs the harness its setup names, as a lab of it starts here.
         session = replace(session, harness=row.program.command)
         program = session_program.program_of(session)
@@ -1298,7 +1286,7 @@ async def _serve(
             python = await asyncio.to_thread(_lab_python, session.directory / "python", libraries)
             lab = replace(lab, python=python, libraries=libraries)
         session = replace(session, lab=lab)
-    if first and (unready := _unready(session, program, named, row)) is not None:
+    if first and (unready := await asyncio.to_thread(_unready, named, row)) is not None:
         if bridge is not None:
             bridge.close()
         return _UNSTARTED.format(unready)
@@ -1680,11 +1668,13 @@ async def _serving(arguments: argparse.Namespace, trying: Path | None = None) ->
     # Its setups, one for each program and then one for each lab model each lists (`_listing`),
     # and what it last said of them and of what it can run now. A person's computer holds its labs
     # in no room of ours.
-    arguments.setups, arguments.word = setups.defaults(setups.HOME), None
+    arguments.setups, _ = setups.persons((each, None) for each in harnesses.added())
+    arguments.harnesses, arguments.word = [], None
     listing = asyncio.ensure_future(_listing(arguments))
     try:
         while True:
-            if (now := setups.word(arguments.setups, room=False)) != arguments.word:
+            now = setups.word(arguments.setups, False, arguments.harnesses)
+            if now != arguments.word:
                 arguments.word = now
                 if computer is not None:
                     await computer.say(now)
@@ -1779,12 +1769,22 @@ async def _serving(arguments: argparse.Namespace, trying: Path | None = None) ->
 
 
 async def _listing(arguments: argparse.Namespace) -> None:
-    """This computer's rows (``rosa_local.setups.rows``), read as it starts and again every
-    ``LISTING_SECONDS``: each session it opens from then on is served on them, and its list loop
-    says them as they change."""
+    """This computer's rows and what it says of its harnesses (``setups.persons``), each started
+    once (``harnesses.check``), as the host starts, as soon as one is added, renewed or removed, and
+    every ``LISTING_SECONDS``: each session it opens from then on is served on them, and its list
+    loop says them as they change."""
+    held, since = None, 0.0
     while True:
-        arguments.setups = await asyncio.to_thread(setups.rows, setups.HOME)
-        await asyncio.sleep(LISTING_SECONDS)
+        files = sorted(harnesses.ROOT.expanduser().glob(f"*/{harnesses.FILE}"))
+        now = [(str(path), path.stat().st_mtime_ns) for path in files]
+        if now != held or time.monotonic() - since >= LISTING_SECONDS:
+            held, since = now, time.monotonic()
+            arguments.setups, arguments.harnesses = await asyncio.to_thread(_checked)
+        await asyncio.sleep(HARNESS_SECONDS)
+
+
+def _checked() -> tuple[tuple[setups.Setup, ...], list[dict[str, Any]]]:
+    return setups.persons([(each, harnesses.check(each)) for each in harnesses.added()])
 
 
 async def _listed(
@@ -1874,8 +1874,7 @@ def _measured(arguments: argparse.Namespace) -> int | None:
     # The doctor reads this module's words, so it is imported where it is asked.
     from rosa_local import doctor
 
-    # Measured on the doctor's own default rows, as `rosa-local doctor` reads it.
-    return doctor.measured(arguments.token_file, doctor.HOME.expanduser())
+    return doctor.measured(arguments.token_file)
 
 
 def _trial(arguments: argparse.Namespace, before: int) -> None:
@@ -1970,6 +1969,9 @@ def main(argv: list[str] | None = None) -> None:
     arguments.relay = relay[0] if relay else said.document.relay
     # The relay's newest wire the document names, at most this rosa-local's.
     arguments.wire = min(said.document.relay_wire, DIAL)
+    # What ran here before harnesses were added is one of them from now on (`harnesses.installed`),
+    # so that a version on trial gets as far as the one before it.
+    harnesses.installed()
     releases, trying = update.releases(), None
     if releases is not None and (trial := release.trial(releases)) is not None:
         if trial[0] != site.VERSION:

@@ -1,7 +1,8 @@
 """One turn of a harness that speaks the Agent Client Protocol (ACP): the client of ours that is the
 turn's process, run as ``python -I acp_client.py --record FOLDER [--word W] [--model M] [--effort E]
-[--mode M] [--meta JSON] [--thread ID] [--cwd FOLDER] [--system-prompt FILE] [--mcp JSON]
-[--refuse] [--fails WORDS] -- AGENT ...`` (``rosa_local.acp``, which reads what it keeps).
+[--mode M] [--meta JSON] [--harness H] [--thread ID] [--cwd FOLDER] [--system-prompt FILE]
+[--mcp JSON] [--refuse] [--fails WORDS] [--failing UPDATE] -- AGENT ...`` (``rosa_local.acp``, which
+reads what it keeps).
 
 ACP (agentclientprotocol.com, protocol 1) is JSON-RPC over a child's stdin and stdout, one message
 a line. The client reads the turn's message on stdin and starts the agent as its child, with the
@@ -26,8 +27,11 @@ refuses one; sends the message (``session/prompt``); and grants every permission
 (``session/request_permission``), always where it may, as a lab's own sandbox is off and its wall is
 the room on our machines and its person's computer elsewhere, or, with ``--refuse``, a single-shot
 session's, refuses every one, so that no tool it asks for runs. A turn whose agent ended it as
-answered with its model's last words those ``--fails`` names failed: an agent that says its error so
-(codex-acp's provider's refusal).
+answered, its error said as its model's last words, failed with them: where they are those
+``--fails`` names, or where, once the message was sent, it sent the update ``--failing`` names
+(codex-acp's session info that its thread failed, which it sends before every error of Codex's).
+An agent that ended before it answered fails the turn with the end of what it printed on its stderr,
+which goes on to this process's.
 
 Each message of the turn but such a replay is one line of the session's record,
 ``FOLDER/<session id>.jsonl``, beside the client's own lines (the agent it reached, the folder, the
@@ -81,6 +85,17 @@ _HISTORY = frozenset(
 )
 
 
+# Why a turn stopped, by ACP's own code for it. `end_turn` alone is a turn that ended. The client
+# cancels no turn: an agent that says it was ended on a call the client refused, as Codex does on
+# its one way to refuse ("No, and tell Codex what to do differently").
+_STOPPED = {
+    "refusal": "its model refused to go on",
+    "cancelled": "it ended its turn on a call the client refused",
+    "max_tokens": "its model reached the most tokens it may write",
+    "max_turn_requests": "it reached the most requests it may make in a turn",
+}
+
+
 class _Ended(Exception):
     """The agent ended before it answered."""
 
@@ -96,6 +111,19 @@ class _Refused(Exception):
             said = f"{said}: {json.dumps(error['data'])[:_SAID]}"
         super().__init__(said)
         self.error = error
+
+
+def initialize(version: str) -> dict[str, Any]:
+    """What a client of ours says first: the protocol, with no file system and no terminal of its
+    own, and who it is."""
+    return {
+        "protocolVersion": PROTOCOL,
+        "clientCapabilities": {
+            "fs": {"readTextFile": False, "writeTextFile": False},
+            "terminal": False,
+        },
+        "clientInfo": {"name": "rosa-local", "version": version},
+    }
 
 
 def _now() -> str:
@@ -117,19 +145,47 @@ class _Connection:
     held until the record's path is known (``named``), and a replay of its history left out; every
     permission the agent asks granted, or, ``refusing``, refused."""
 
-    def __init__(self, process: subprocess.Popen[bytes], refusing: bool = False):
+    def __init__(
+        self, process: subprocess.Popen[bytes], refusing: bool = False, quiet: bool = False
+    ):
         self.process = process
         self.refusing = refusing
+        self.quiet = quiet
+        # The update with which the agent says its turn failed, watched for once the message is
+        # sent (``watch``), and whether it has said it since.
+        self.failing: Mapping[str, Any] | None = None
+        self.failed = False
         self.ids = itertools.count(1)
         self.lock = threading.Lock()
         self.waiting: dict[int, queue.SimpleQueue[Mapping[str, Any] | None]] = {}
         self.lines: list[str] = []
         self.path: Path | None = None
         self.replaying = False
+        # Whether the agent's stdout has ended, so that nothing answers any more.
+        self.over = False
         # What the agent's model said last, its message's last piece.
         self.said = ""
+        # The end of what the agent printed on its stderr, which goes on to this process's as it
+        # comes: why it ended, where it ended before it answered.
+        self.printed = b""
         self.reader = threading.Thread(target=self._read, daemon=True)
         self.reader.start()
+        self.echo = threading.Thread(target=self._echo, daemon=True)
+        self.echo.start()
+
+    def _echo(self) -> None:
+        assert self.process.stderr is not None
+        for line in self.process.stderr:
+            if not self.quiet:
+                sys.stderr.buffer.write(line)
+                sys.stderr.flush()
+            self.printed = (self.printed + line)[-4 * _SAID :]
+
+    def last_printed(self) -> str:
+        """The end of what the agent printed on its stderr, once it has ended, at most ``_SAID``
+        characters."""
+        self.echo.join(_ENDING_SECONDS)
+        return self.printed.decode(errors="replace").strip()[-_SAID:]
 
     def named(self, path: Path) -> None:
         """Keep the record at ``path`` from now on, with what came before."""
@@ -163,6 +219,8 @@ class _Connection:
         identity = next(self.ids)
         answer: queue.SimpleQueue[Mapping[str, Any] | None] = queue.SimpleQueue()
         self.waiting[identity] = answer
+        if self.over:
+            raise _Ended
         self.send({"id": identity, "method": method, "params": dict(params)})
         reply = answer.get()
         if reply is None:
@@ -193,14 +251,23 @@ class _Connection:
                     answer.put(message)
             elif "id" in message:
                 self._answer(message)
-        for answer in self.waiting.values():
+        self.over = True
+        for answer in list(self.waiting.values()):
             answer.put(None)
+
+    def watch(self, failing: Mapping[str, Any] | None) -> None:
+        """From now on, note an update that holds ``failing``: the turn's message is being sent,
+        and an update it gives as it goes on with a session (codex-acp's of a thread that failed
+        before) is of no turn of this one's."""
+        self.failing = failing
 
     def _heard(self, params: Mapping[str, Any]) -> None:
         update = params.get("update") or {}
         content = update.get("content") or {}
         if update.get("sessionUpdate") == "agent_message_chunk" and content.get("type") == "text":
             self.said = str(content.get("text") or "")
+        if self.failing is not None and _holds(update, self.failing):
+            self.failed = True
 
     def _answer(self, request: Mapping[str, Any]) -> None:
         """An agent's request of the client: every permission granted, always where it may, else
@@ -307,11 +374,22 @@ def _set(
     return wanted
 
 
-def _failed(said: str, fails: str | None) -> Mapping[str, Any] | None:
+def _holds(given: Any, pattern: Any) -> bool:
+    """Whether ``given`` holds ``pattern``: each of a mapping's keys with a value that holds the
+    pattern's, any other value equal."""
+    if isinstance(pattern, Mapping):
+        return isinstance(given, Mapping) and all(
+            _holds(given.get(key), value) for key, value in pattern.items()
+        )
+    return given == pattern
+
+
+def _failed(said: str, fails: str | None, failing: bool = False) -> Mapping[str, Any] | None:
     """The error an agent said as its model's last words, ``said``, where they are those ``fails``
-    names, else None."""
+    names, or where it said that its turn failed (``failing``), else None."""
     said = said.strip()
-    return {"message": said} if fails is not None and re.match(fails, said) else None
+    named = fails is not None and re.match(fails, said)
+    return {"message": said} if named or failing else None
 
 
 def _status(error: Mapping[str, Any]) -> int | None:
@@ -329,6 +407,7 @@ def main(argv: Sequence[str]) -> int:
     parser = argparse.ArgumentParser(prog="acp_client.py")
     parser.add_argument("--record", type=Path, required=True)
     parser.add_argument("--word", default="")
+    parser.add_argument("--harness")
     parser.add_argument("--model")
     parser.add_argument("--effort")
     parser.add_argument("--mode")
@@ -340,31 +419,24 @@ def main(argv: Sequence[str]) -> int:
     parser.add_argument("--mcp", type=json.loads, default=[])
     parser.add_argument("--refuse", action="store_true")
     parser.add_argument("--fails")
+    parser.add_argument("--failing", type=json.loads)
     parser.add_argument("agent", nargs=argparse.REMAINDER)
     args = parser.parse_args(argv)
     agent = args.agent[1:] if args.agent[:1] == ["--"] else args.agent
     message = sys.stdin.read()
     cwd = args.cwd or os.getcwd()
-    process = subprocess.Popen(agent, stdin=subprocess.PIPE, stdout=subprocess.PIPE, cwd=cwd)
+    process = subprocess.Popen(
+        agent, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=cwd
+    )
     connection = _Connection(process, args.refuse)
     # Stopped, it stops its agent before it ends (``_end``), which outlives it otherwise (Cursor's).
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(128 + signal.SIGTERM))
     try:
-        started = connection.call(
-            "initialize",
-            {
-                "protocolVersion": PROTOCOL,
-                "clientCapabilities": {
-                    "fs": {"readTextFile": False, "writeTextFile": False},
-                    "terminal": False,
-                },
-                "clientInfo": {"name": "rosa-local", "version": args.client_version},
-            },
-        )
+        started = connection.call("initialize", initialize(args.client_version))
         connection.keep({"from": "rosa-local", "agent": started.get("agentInfo"), "cwd": cwd})
         capabilities = started.get("agentCapabilities") or {}
         sessions = capabilities.get("sessionCapabilities") or {}
-        named = args.model.removeprefix(args.word) if args.model else None
+        named = (args.model.removeprefix(args.word) or None) if args.model else None
         wanted = (
             (_MODEL, named, "model"),
             (_EFFORT, args.effort, "effort"),
@@ -437,18 +509,15 @@ def main(argv: Sequence[str]) -> int:
                 "effort": effort,
             }
         )
+        connection.watch(args.failing)
         answer = connection.call(
             "session/prompt",
             {"sessionId": session, "prompt": [{"type": "text", "text": message}]},
         )
         stop = answer.get("stopReason")
-        if stop == "refusal":
-            raise _Refused({"message": "its model refused to go on"})
-        if stop == "cancelled":
-            # The client cancels no turn: its agent ended this one on a call it refused, as Codex
-            # does on its one way to refuse ("No, and tell Codex what to do differently").
-            raise _Refused({"message": "it ended its turn on a call the client refused"})
-        failed = _failed(connection.said, args.fails) if stop == "end_turn" else None
+        if stop != "end_turn":
+            raise _Refused({"message": _STOPPED.get(stop, f"it stopped: {stop}")})
+        failed = _failed(connection.said, args.fails, connection.failed)
         if failed is not None:
             raise _Refused(failed)
         connection.keep({"from": "rosa-local", "end": stop})
@@ -461,7 +530,13 @@ def main(argv: Sequence[str]) -> int:
         return 1
     except _Ended:
         code = process.wait()
-        error = {"message": f"{Path(agent[0]).name} ended with {code} before it answered"}
+        # Its own words of why, where it printed any: codex-acp's "could not be started" of a Codex
+        # it cannot run, after which it ends with 0.
+        printed = connection.last_printed()
+        error = {
+            "message": f"{Path(agent[0]).name} ended with {code} before it answered"
+            + (f": {printed}" if printed else "")
+        }
         connection.keep({"from": "rosa-local", "error": {**error, "status": None}})
         _say({"type": "error", **error, "status": None})
         return 1

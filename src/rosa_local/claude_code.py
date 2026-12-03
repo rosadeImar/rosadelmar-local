@@ -33,9 +33,9 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
-import urllib.request
 import uuid
 from collections.abc import Iterator, Mapping
 from datetime import UTC, datetime, timedelta
@@ -44,9 +44,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-from rosa_local import acp, lab_cli
+from rosa_local import acp, harnesses, lab_cli
 from rosa_local import models as model_files
-from rosa_local.adapter import Adapter, Listed, Login, Words, found, version
+from rosa_local.adapter import Adapter, Login, Words, found
 from rosa_local.codex import Provider
 from rosa_local.reading import jsonl_records
 from rosa_local.session_program import (
@@ -68,10 +68,6 @@ INPUTS = ("charter.txt", "task-brief.txt", "mcp.json", "settings.json")
 # What switches its own permission checks off; its own sandbox is off unless its settings turn it
 # on. Its lab's container is the one wall.
 SANDBOX_OFF = ("--dangerously-skip-permissions",)
-# What keeps out what its person set up in their own folder, on a lab started there: every
-# customization (CLAUDE.md, skills, plugins, their hooks, MCP servers and the claude.ai connectors
-# of their account, agents, output styles), its login and model kept (2.1.217).
-IGNORED = ("--safe-mode",)
 # What a lab holds for the key: the run's key holder adds the real one to each call.
 _PLACEHOLDER = "placeholder"
 # How the name of every model Claude Code runs starts: Anthropic's, whether `config/models/labs/`
@@ -115,30 +111,6 @@ SHELL = (
 # Where its thread lives in its home, and what of its home a seal keeps: the thread alone.
 THREAD = f"{HOME}/projects/"
 KEPT = (THREAD,)
-
-
-def _lasts(stored: Any) -> float | None:
-    """When a Claude login stops working, as 2.1.322 stores it under ``claudeAiOauth``, each time in
-    milliseconds: its access token's end (``expiresAt``), or, where it keeps a refresh token, the
-    later of that and the refresh token's (``refreshTokenExpiresAt``, the sign-in's end, which a
-    refresh never moves: `claude auth status`'s ``loginExpiresAt``). None where it keeps a refresh
-    token and no end of it, as a sign-in from before it stored one does, or stores no end."""
-    oauth = stored.get("claudeAiOauth") if isinstance(stored, dict) else None
-    if not isinstance(oauth, dict):
-        return None
-    ends = [oauth.get("expiresAt")]
-    if oauth.get("refreshToken"):
-        ends.append(oauth.get("refreshTokenExpiresAt"))
-    if not all(isinstance(end, int | float) for end in ends):
-        return None
-    return max(ends) / 1000
-
-
-# Anthropic's published catalog of Claude Code's models, which Claude Code reads itself (2.1.327):
-# each model names the oldest Claude Code that runs it, as a call of an older one is refused with
-# (`claude_code_version_too_old`). How long reading it, or Claude Code's version, may take.
-CATALOG = "https://downloads.claude.ai/model-catalog/v1/catalog.json"
-_LISTING_SECONDS = 30
 # A person's Claude login in a shared home: Claude Code writes `.credentials.json` by a rename,
 # calls its model at api.anthropic.com and refreshes at platform.claude.com, and its two tokens are
 # `sk-ant-oat01-` and `sk-ant-ort01-` and 95 more.
@@ -147,19 +119,6 @@ LOGIN = Login(
     model="https://api.anthropic.com",
     hosts=("platform.claude.com:443",),
     variable="CLAUDE_CONFIG_DIR",
-    # The flow of its `/login` with no session around it, which writes the file. `setup-token`
-    # saves nothing, and prints a token to set as CLAUDE_CODE_OAUTH_TOKEN, which none of ours may
-    # carry.
-    sign_in=("auth", "login"),
-    # On a Mac its login is the Keychain's, under this service named for its home (2.1.322).
-    keychain="Claude Code-credentials",
-    lasts=_lasts,
-    default=".claude",
-    # Set empty, it keeps the login of the folder its variable names under the service with no
-    # suffix, its own folder's (2.1.217).
-    unsuffixed="CLAUDE_SECURESTORAGE_CONFIG_DIR",
-    # Its native installer, which needs neither npm nor Homebrew.
-    install="curl -fsSL https://claude.ai/install.sh | bash",
 )
 # What `--bare` kept off and a turn outside it switches off (2.1.322): the settings of the user, the
 # project and the lab's folder, which would run their hooks and apply their variables; skills and
@@ -283,7 +242,7 @@ def _keychains(session: Session, home: Path) -> None:
     ``security`` searches by the home it is run with: so the home Claude Code is given, its
     session's own, holds a link to its person's keychains. A lab on a person's computer is already
     its person's process, so it reaches nothing it could not before."""
-    if not session.signed_in or LOGIN.service(Path(str(session.home))) is None:
+    if not session.signed_in or sys.platform != "darwin":
         return
     link = home / "Library" / "Keychains"
     if not link.is_symlink():
@@ -383,13 +342,12 @@ def launch(session: Session) -> tuple[list[str], dict[str, str]]:
 
 
 def start(
-    model: str | None, effort: str | None, persons: bool, directory: Path
+    model: str | None, effort: str | None, directory: Path
 ) -> tuple[list[str], dict[str, str]]:
     """A lab's one launch of Claude Code: ``claude -p``, its permission checks off, its stream in
     JSON lines, its first message on stdin, at the ``model`` and ``effort`` its session names where
-    it names them, on a session id of its own, what its person set up kept out on a folder that is
-    ``persons`` (``IGNORED``); and its Bash tool's waits, which a command whose verb waits on its
-    session (a ``grade``, a ``work``) is never cut by (``WAIT_MS``)."""
+    it names them, on a session id of its own; and its Bash tool's waits, which a command whose verb
+    waits on its session (a ``grade``, a ``work``) is never cut by (``WAIT_MS``)."""
     command = [
         COMMAND,
         "-p",
@@ -397,7 +355,6 @@ def start(
         "stream-json",
         "--verbose",
         *SANDBOX_OFF,
-        *(IGNORED if persons else ()),
         *(("--model", model) if model is not None else ()),
         *(("--effort", effort) if effort is not None else ()),
         "--session-id",
@@ -432,39 +389,6 @@ def provided(folder: Path, session: Session) -> dict[str, str]:
 def model(session: Session) -> str:
     """The base URL of the model a session's turns call."""
     return LOGIN.model if session.signed_in else _provider(session)[0]
-
-
-def listed(path: str, folder: Path) -> Listed:
-    """Claude Code's version, as ``path --version`` says it, and the models Anthropic's published
-    catalog of Claude Code names (``catalogued``), each with the oldest Claude Code that runs it.
-    The catalog names no account, so ``folder`` is not read."""
-    said = subprocess.run(
-        [path, "--version"],
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        text=True,
-        timeout=_LISTING_SECONDS,
-        check=True,
-    )
-    with urllib.request.urlopen(CATALOG, timeout=_LISTING_SECONDS) as response:
-        document = json.loads(response.read())
-    number = version(said.stdout)
-    if number is None:
-        raise ValueError(f"claude --version says no version: {said.stdout.strip()!r}")
-    return Listed(
-        number, catalogued(document), "the models Anthropic's catalog lists for Claude Code"
-    )
-
-
-def catalogued(document: Mapping[str, Any]) -> dict[str, str | None]:
-    """Each model the catalog ``document`` names for Claude Code (its ``cc`` surface) on
-    Anthropic's own API (``first_party``), with the oldest Claude Code that runs it."""
-    return {
-        model["id"]: model.get("min_claude_code_version")
-        for entry in document["surfaces"]["cc"]["model_selector_config"]
-        for model in entry["models"]
-        if "first_party" in model.get("offered_on", ())
-    }
 
 
 def resume(command: list[str], thread: str) -> list[str]:
@@ -1108,37 +1032,31 @@ def _request_differences(captured: list[dict[str, Any]], *, model: str, effort: 
     return found
 
 
-# What Claude Code provides, as the one record a session program is (``adapter.Adapter``).
-# Claude Code over ACP, which its labs start as while the run's own sessions run its own launch
-# (``Adapter.acp``): the ACP project's adapter, `claude-agent-acp` (0.114.0), which its person
-# installs beside Claude Code, and a run's machine is given with it, and which runs the Claude Code
-# this computer has (`CLAUDE_CODE_EXECUTABLE`, else its own), on the login of `CLAUDE_CONFIG_DIR`,
-# in its mode with no permission checks, its Bash tool's waits as its one launch sets them
-# (``WAIT_MS``). It takes a model's whole name, as it names it among its own. What keeps its
-# person's own setup out is the settings it opens a session with: none of the user's, the project's
-# or the folder's, and no MCP server but those its client gives it (`strictMcpConfig`), since those
-# connected to their claude.ai account are no settings' (Slack, Notion, a calendar); and what gives
-# a session no tools, none of Claude Code's own tools, its sub-agents (`Agent`) among them, and no
-# such server either, as its own launch's single-shot session has `--strict-mcp-config`.
+# What Claude Code provides, as the one record a session program is (``adapter.Adapter``). Claude
+# Code over ACP, which its labs start as while the run's own sessions run its own launch
+# (``Adapter.acp``): the ACP project's adapter, `claude-agent-acp` (0.114.0), which a run's machine
+# is given beside Claude Code and a person adds (``rosa_local.harnesses``), and which runs the
+# Claude Code this computer has (`CLAUDE_CODE_EXECUTABLE`, else its own), on the login of
+# `CLAUDE_CONFIG_DIR`, in its mode with no permission checks, its Bash tool's waits as its one
+# launch sets them (``WAIT_MS``). It takes a model's whole name, as it names it among its own. What
+# keeps its person's own setup out is its facts'; what gives a session no tools is none of Claude
+# Code's own, its sub-agents (`Agent`) among them, and no MCP server but those its client gives it
+# (`strictMcpConfig`), as its own launch's single-shot session has `--strict-mcp-config`.
 ACP = acp.Harness(
     name=NAME,
     command="claude-agent-acp",
     serve=(),
     prefix="",
     login=LOGIN,
-    ignored=acp.Ignored(
-        meta={"claudeCode": {"options": {"settingSources": [], "strictMcpConfig": True}}}
-    ),
-    mode="bypassPermissions",
+    mode=harnesses.facts(COMMAND).mode,
     asking="default",
     toolless=acp.Ignored(meta={"claudeCode": {"options": {"tools": [], "strictMcpConfig": True}}}),
-    install="npm install -g @agentclientprotocol/claude-agent-acp",
     runs=("CLAUDE_CODE_EXECUTABLE", COMMAND),
     thread=THREAD.removeprefix(f"{HOME}/"),
     # Its harness's, and its adapter's own: a program Bun built, which says so to what it starts.
     shell=(*SHELL, "BUN_ENABLE_CRASH_REPORTING"),
     provided=provided,
-    environment=lambda model, effort, persons, tools, directory: {
+    environment=lambda model, effort, tools, directory: {
         "BASH_DEFAULT_TIMEOUT_MS": str(WAIT_MS),
         "BASH_MAX_TIMEOUT_MS": str(WAIT_MS),
     },
@@ -1167,7 +1085,6 @@ ADAPTER = Adapter(
     clear_caches=clear_caches,
     thread_files=thread_files,
     login=LOGIN,
-    listed=listed,
     decode=decode,
     rollouts=rollouts,
     thread_file=thread_file,

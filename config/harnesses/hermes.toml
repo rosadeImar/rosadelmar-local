@@ -1,0 +1,12 @@
+# Nous Research's Hermes Agent. It runs every session of one Hermes folder in one background program, whose variables are the
+# first session's, so each session has a folder of its own, which links its person's. (0.23.6, the trial of 3 December 2026.)
+word = "hermes"
+names = ["hermes-agent"]
+ids = []
+command = "hermes"
+serve = ["acp"]
+
+[own]
+variable = "HERMES_HOME"
+from = "~/.hermes"
+link = ["config.yaml", ".env", "auth.json", "skills", "tools", "installs", "hermes-agent", "SOUL.md"]

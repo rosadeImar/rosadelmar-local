@@ -2,7 +2,7 @@
 
 The source of `rosadelmar`, the command a person runs on their own computer to work with
 [Rosadelmar](https://rosadelmar.com), and of rosa-local, its service there, which runs a research run's
-agents on the computer's own Codex, Claude Code, Cursor or OpenCode login. `src/rosadelmar` is the command,
+agents on the harnesses you add, on your own logins. `src/rosadelmar` is the command,
 `src/rosa_local` the service, and `requirements.txt` the libraries they import beyond Python's standard
 library, at the versions and hashes the release carries.
 
@@ -24,7 +24,7 @@ update off`), and the same line puts right a computer its own update cannot.
 
 A release lays its sources as they are here: each version in `~/.local/share/rosa-local/VERSION/`,
 its Python files under `python/lib/python3.14/site-packages/` (`rosadelmar`, `rosa_local`, `compute`,
-`runtime`) and its models under `config/models/`. To see that yours is this tree, diff it against the
+`runtime`) and its models under `config/models/` and what it knows of a few harnesses under `config/harnesses/`. To see that yours is this tree, diff it against the
 commit tagged with its version (`rosadelmar --version`):
 
     v=$(rosadelmar --version)

@@ -1,23 +1,19 @@
 """A session program as the harness uses it: one record of what its module provides (``Adapter``),
-which each program's module exports as its ``ADAPTER``, and the table of them: the program that
-runs a model (``of``), the one a session ran (``at``) and the one whose decoder reads a file
-(``reading``), and where a computer has a program (``found``) and what it says it runs there
-(``Listed``). A record also holds what readers find of a program in what it wrote: its own words in
-what a lab's model is sent (``Words``), and, for a program whose model calls its tools from
-scripts, those scripts' names of its tools (``Script``); and a person's login to it, which a session
-in a home shared with others runs on (``Login``). rosa-local lays no program: a computer runs the
-one it has (``found``)."""
+which each program's module exports as its ``ADAPTER``, and the table of them: the program that runs
+a model (``of``), the one a session ran (``at``) and the one whose decoder reads a file
+(``reading``), and where a computer has a program (``found``). A record also holds what readers find
+of a program in what it wrote: its own words in what a lab's model is sent (``Words``), and, for a
+program whose model calls its tools from scripts, those scripts' names of its tools (``Script``);
+and a person's login to it, which a session in a home shared with others runs on (``Login``). What a
+lab on a person's computer runs on is the harness its person added (``rosa_local.harnesses``)."""
 
 from __future__ import annotations
 
-import hashlib
 import os
 import platform
 import re
 import shutil
-import subprocess
 import sys
-import time
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -62,138 +58,18 @@ class Script:
 @dataclass(frozen=True, slots=True)
 class Login:
     """A person's login to a program, which its sessions in one home share (``Session.home``): its
-    file in that home, which the program writes by a rename and of ours only ``ends`` reads, for
-    the end it stores; the base URL of the model the program calls on it; the hosts, each
-    ``host:port``, its sign-in and refresh reach beside the model's; the variable
-    of the program's environment that names its home to it; the arguments of its vendor's own
-    sign-in, which writes the file in the home that variable names and its person runs; for a
-    program that keeps its login on a Mac in the Keychain in place of the file, the service it is
-    kept under there (``keychain``), to which the program adds a hyphen and the first 8 hex digits
-    of its home's path's SHA-256, and moves a file it finds into at its first refresh, removing the
-    file; its program's reader of when a login it stored stops working (``lasts``): given the
-    JSON its file or item holds, the time, in seconds since the epoch, or None where it stores no
-    end or is not as the reader knows it; the folder it uses where its variable names none, under
-    its person's home (``default``: its own, where its person signed in); and, for a program that
-    keeps its own folder's login in the Keychain under the service with no suffix, the variable
-    that, set empty, keeps it there when its variable names that folder (``unsuffixed``), as a
-    lab's launch names it, whose ``HOME`` is its session's own; the line of its vendor's own
-    installer, which lays its command in ``~/.local/bin``, where ``found`` looks, and which its
-    person runs: rosa-local installs nothing (``install``); whether the program adds the suffix
-    to its Keychain's service, false for one that keeps one login there whatever folder it is given
-    (``suffixed``: Cursor's); and, for an installer that lays its command in a folder of its own
-    under its person's home, that folder, where ``found`` looks too (``laid``: OpenCode's)."""
+    file in that home, which the program writes by a rename; the base URL of the model the program
+    calls on it; the hosts, each ``host:port``, its sign-in and refresh reach beside the model's;
+    and the variable of the program's environment that names its home to it."""
 
     file: str
     model: str
     hosts: tuple[str, ...]
     variable: str
-    sign_in: tuple[str, ...]
-    keychain: str | None = None
-    lasts: Callable[[Any], float | None] | None = None
-    default: str | None = None
-    unsuffixed: str | None = None
-    install: str | None = None
-    suffixed: bool = True
-    laid: str | None = None
-
-    def own(self, home: Path) -> bool:
-        """Whether ``home`` is the program's own folder of its person (``default``)."""
-        return self.default is not None and home == Path.home() / self.default
-
-    def service(self, home: Path) -> str | None:
-        """The Keychain's service the login of ``home`` is kept under here, or None where it is
-        kept in its file alone: on any computer but a Mac, and for a program that keeps none. Its
-        own folder's has no suffix, where its program keeps it so (``unsuffixed``)."""
-        if self.keychain is None or KEYCHAIN is None:
-            return None
-        if not self.suffixed or (self.unsuffixed is not None and self.own(home)):
-            return self.keychain
-        return f"{self.keychain}-{hashlib.sha256(str(home).encode()).hexdigest()[:8]}"
 
     def named(self, home: Path) -> dict[str, str]:
-        """The variables that name ``home`` to its program, so that it finds there the login
-        ``held`` finds: its variable, and on its own folder the one that keeps its Keychain's
-        service unsuffixed (``service``)."""
-        if self.unsuffixed is not None and self.service(home) == self.keychain:
-            return {self.variable: str(home), self.unsuffixed: ""}
+        """The variable that names ``home`` to its program."""
         return {self.variable: str(home)}
-
-    def live(self, home: Path) -> bool:
-        """Whether ``home`` holds a login that has not ended as its record says (``ends``)."""
-        return self.held(home) and ((end := self.ends(home)) is None or end > time.time())
-
-    def held(self, home: Path) -> bool:
-        """Whether ``home`` holds a login: its file, or its item in the Keychain."""
-        if (home / self.file).is_file():
-            return True
-        service = self.service(home)
-        if service is None:
-            return False
-        return keychain(["find-generic-password", "-s", service]).returncode == 0
-
-    def ends(self, home: Path) -> float | None:
-        """When the login ``home`` holds stops working, in seconds since the epoch, as its program
-        stored it (``lasts``), read from its file, else its item in the Keychain, as ``held``
-        finds it: None where it holds none, stores no end, or stores what the reader does not
-        know, so that only a login whose own record has ended reads as ended. Its tokens are read
-        in this process alone, never sent, and nothing of it is written."""
-        if self.lasts is None:
-            return None
-        file, service = home / self.file, self.service(home)
-        if file.is_file():
-            stored = file.read_bytes()
-        elif service is not None:
-            found = keychain(["find-generic-password", "-s", service, "-w"])
-            if found.returncode != 0:
-                return None
-            stored = found.stdout.encode()
-        else:
-            return None
-        try:
-            return self.lasts(json.loads(stored))
-        except ValueError:
-            return None
-
-
-@dataclass(frozen=True, slots=True)
-class Listed:
-    """What a program says it runs, read with no model call: its own version, each model its
-    own list names, with the oldest version of the program that runs that model (None where the
-    list names none), and whose list it is, as the reason a model is missing from it says it
-    (``scope``): Codex's is its login's, so a model a ChatGPT login is not offered reads as that
-    and not as an old Codex; Claude Code's is Anthropic's catalog, the same for every login."""
-
-    version: str
-    models: Mapping[str, str | None]
-    scope: str
-
-
-def version(text: str) -> str | None:
-    """The version a program's ``--version`` says, its first dotted numbers, or None."""
-    found = re.search(r"\d+(?:\.\d+)+", text)
-    return None if found is None else found.group()
-
-
-def older(version: str, floor: str) -> bool:
-    """Whether ``version`` comes before ``floor``, each dotted numbers."""
-    return tuple(map(int, version.split("."))) < tuple(map(int, floor.split(".")))
-
-
-# The Keychain's command on a Mac, None elsewhere.
-KEYCHAIN = "/usr/bin/security" if sys.platform == "darwin" else None
-
-
-def keychain(arguments: list[str]) -> subprocess.CompletedProcess[str]:
-    """``security`` run with ``arguments``, its output kept. A secret comes out by stdout, never an
-    argument."""
-    assert KEYCHAIN is not None
-    return subprocess.run(
-        [KEYCHAIN, *arguments],
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -222,16 +98,14 @@ class Adapter:
     # names, None where it names none, the command that starts it headless, with no approval prompts
     # and its own sandbox off, reading its first message on stdin, a word of it its command, which
     # a computer finds as it has it (``found``): its first, or for an ACP harness the one the
-    # client of its turn starts (``rosa_local.acp``); and the variables its start sets. Given true
-    # where its setup's folder is its own (``Login.own``), its person's everyday one, it holds the
-    # program's own switch that keeps out what its person set up there (their connectors, memory,
-    # instructions, hooks and plugins) and keeps the login; and given the session's folder, where
-    # a client of ours keeps the session's record. And, for a setup that names no folder,
+    # client of its turn starts (``rosa_local.acp``); and the variables its start sets; given the
+    # session's folder, where a client of ours keeps the session's record. And, for a setup that
+    # names no folder,
     # the folder of a session's own laid in its own way to call the provider this process's
     # environment names, its own web search on only where the lab's network reaches a host: given
     # the folder and the session, the variables its start then adds, a key among them, which no file
     # holds.
-    start: Callable[[str | None, str | None, bool, Path], tuple[list[str], dict[str, str]]]
+    start: Callable[[str | None, str | None, Path], tuple[list[str], dict[str, str]]]
     provided: Callable[[Path, Session], dict[str, str]]
     resume: Callable[[list[str], str], list[str]]
     thread_of: Callable[[Path], str | None]
@@ -267,9 +141,6 @@ class Adapter:
     # its own at the same paths; and a person's login, or None for a program that runs on none.
     thread_files: Callable[[Path, str], list[Path]]
     login: Login | None
-    # What it says it runs (``Listed``), read with no model call: given where this computer has it
-    # and the folder of the login it runs on; None where that could not be read.
-    listed: Callable[[str, Path], Listed | None]
     # The reader of its transcript: its decoder of a file's records into the common events, its
     # thread files and whether a name is one, the model instructions as it frames a lab's, what
     # its model said, the session's evidence, and what a call typed, ran and posted and what a
@@ -301,10 +172,8 @@ class Adapter:
     # Its own words in what a lab's model is sent, as our end's read-back of what a lab is told
     # knows them.
     words: tuple[Words, ...]
-    # For a record of an ACP adapter (``rosa_local.acp``), the line that installs it, which its
-    # login's program's own (``Login.install``) does not, and the command of the harness it runs,
-    # which a computer needs too; None for one that is its own program.
-    install: str | None = None
+    # For a record of an ACP adapter (``rosa_local.acp``), the command of the harness it runs, which
+    # a computer needs too; None for one that is its own program.
     harness: str | None = None
     # The record its labs start as, on our machines and a person's computer alike, while the run's
     # own sessions run its own launch: its harness through its ACP adapter (``on``); None where it
@@ -313,22 +182,15 @@ class Adapter:
 
 
 def found(program: Adapter) -> str | None:
-    """Where this computer has ``program``: its command where this computer has it (``where``), or
-    in the folder its vendor's installer lays it in (``Login.laid``); None where it has none.
-    rosa-local lays none: on our machines a run's world holds it at the run's pin."""
-    laid = None if program.login is None else program.login.laid
-    return where(program.command, *(() if laid is None else (Path.home() / laid,)))
+    """Where this computer has ``program``: its command where this computer has it (``where``); None
+    where it has none: on our machines a run's world holds it at the run's pin."""
+    return where(program.command)
 
 
-def where(command: str, *folders: Path) -> str | None:
+def where(command: str) -> str | None:
     """Where this computer has ``command``: on this process's PATH, else in ``~/.local/bin``, where
-    a vendor's installer and rosa-local's own launchers lay theirs, else in ``folders``; None where
-    it has none."""
-    looked = (
-        os.environ.get("PATH", os.defpath),
-        str(Path.home() / ".local/bin"),
-        *map(str, folders),
-    )
+    a vendor's installer and rosa-local's own launchers lay theirs; None where it has none."""
+    looked = (os.environ.get("PATH", os.defpath), str(Path.home() / ".local/bin"))
     return shutil.which(command, path=os.pathsep.join(looked))
 
 
@@ -403,34 +265,68 @@ def _table() -> tuple[Adapter, dict[str, Adapter]]:
     return default, {program.prefix: program for program in every if program.prefix is not None}
 
 
+# The word a model's name starts with where it names its harness (``WORD:MODEL``, ``WORD:`` for the
+# harness's own default model).
+WORD = re.compile(r"([a-z0-9][a-z0-9._-]*):")
+
+
 def of(model: str | None) -> Adapter:
     """The session program that runs ``model``: the one whose prefix its name starts with, so
-    Claude Code for every ``claude-`` model, listed under ``config/models/`` or not, else the one
-    that runs every other model (Codex), which a lab given no model is told of too."""
+    Claude Code for every ``claude-`` model, listed under ``config/models/`` or not; the one its
+    harness's word names (``WORD``), a program of the table by its command (``claude:``,
+    ``codex:``), else any harness that speaks ACP, which its computer's person added by that word
+    (``rosa_local.acp.named``); else the one that runs every other model (Codex), which a lab given
+    no model is told of too."""
     default, prefixed = _table()
     named = model or ""
+    for prefix, program in prefixed.items():
+        if named.startswith(prefix):
+            return program
+    word = WORD.match(named)
+    return default if word is None else harness(word[1])
+
+
+def harness(command: str) -> Adapter:
+    """The session program a computer's row names by its harness's ``command``: a program of the
+    table, else the record of any harness that speaks ACP (``rosa_local.acp.named``)."""
+    from rosa_local import acp
+
     return next(
-        (program for prefix, program in prefixed.items() if named.startswith(prefix)), default
-    )
+        (program for program in programs() if program.command == command), None
+    ) or acp.named(command)
+
+
+def unworded(model: str | None) -> str | None:
+    """``model`` as its harness knows it, its harness's word off (``WORD``); None for a name that is
+    the word alone, its harness's own default."""
+    if model is None or (word := WORD.match(model)) is None:
+        return model
+    return model[word.end() :] or None
 
 
 def rule() -> str:
     """The rule ``of`` keeps, in words a person reads: each program's word and the program its
-    models run on, and the one that runs every other model."""
+    models run on, any other harness's word, and the one that runs every other model."""
     default, prefixed = _table()
     named = [
         f"{'an' if prefix[0] in 'aeiou' else 'a'} {prefix} name on {program.name}"
         for prefix, program in prefixed.items()
     ]
-    return f"{', '.join(named)}, any other on {default.name}"
+    any_ = "WORD:MODEL on the harness added as WORD"
+    return f"{', '.join(named)}, {any_}, any other on {default.name}"
 
 
 def at(directory: Path) -> Adapter:
     """The session program a session ran: the one whose command is a word of its
     ``command.json``, which every session writes before it launches (its first, or the harness an
-    ACP client starts), else Codex. A root sealed before Claude Code ran a lab names Codex there."""
-    words = {Path(word).name for word in json.loads((directory / "command.json").read_text())}
+    ACP client starts); else the harness the client was told of by its word (``--word``); else
+    Codex. A root sealed before Claude Code ran a lab names Codex there."""
+    command = json.loads((directory / "command.json").read_text())
+    words = {Path(word).name for word in command}
     default, prefixed = _table()
+    if "--word" in command and WORD.fullmatch(told := command[command.index("--word") + 1]):
+        if told not in prefixed:
+            return of(told)
     return next(
         (
             record
@@ -455,22 +351,21 @@ def reading(name: str) -> Adapter:
 
 __all__ = [
     "Adapter",
-    "Listed",
     "Login",
     "Script",
     "Words",
     "at",
     "every",
     "found",
+    "harness",
     "harness_file",
     "harness_home",
     "harness_of",
     "of",
     "on",
-    "older",
     "programs",
     "reading",
     "rule",
-    "version",
+    "unworded",
     "where",
 ]

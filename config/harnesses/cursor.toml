@@ -1,0 +1,12 @@
+# Cursor's CLI. It keeps its model, the grants it is given always and its sessions in its config folder, so each session has
+# one of its own, its login staying its person's.
+word = "cursor"
+names = []
+ids = ["cursor"]
+command = "cursor-agent"
+serve = ["acp"]
+chat = "CURSOR_AGENT"
+
+[env]
+XDG_CONFIG_HOME = "~/.config"
+CURSOR_CONFIG_DIR = "{session}/cursor"

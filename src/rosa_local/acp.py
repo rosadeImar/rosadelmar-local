@@ -67,10 +67,9 @@ _QUIET = frozenset(
 
 @dataclass(frozen=True, slots=True)
 class Ignored:
-    """What keeps something out of a session (``Adapter.start``), where a harness takes it apart
-    from its variables (``Harness.environment``): what a person set up on their own folder
-    (``Harness.ignored``), or its tools (``Harness.toolless``). Arguments of its ACP's command, and
-    what its session is opened with beside ACP's own (``_meta``)."""
+    """What keeps its tools out of a session (``Harness.toolless``), where a harness takes it apart
+    from its variables (``Harness.environment``): arguments of its ACP's command, and what its
+    session is opened with beside ACP's own (``_meta``)."""
 
     arguments: tuple[str, ...] = ()
     meta: Mapping[str, Any] | None = None
@@ -79,61 +78,45 @@ class Ignored:
 @dataclass(frozen=True, slots=True, eq=False)
 class Harness:
     """One harness that speaks ACP, as what ACP does not say of it: its name in the charter; its
-    command, the first word of its ACP's, which a computer finds as it has it
-    (``adapter.found``), and the arguments that start its ACP; the word its models' names start
-    with (``Adapter.prefix``), which a run names its model by and which the client takes off before
-    it tells the agent its model (none for an adapter, whose models keep their names); what keeps
-    out what its person set up on their own folder (``Ignored``); its arguments that switch its own
-    sandbox off, and the session mode whose approvals and sandbox are off; the session mode in
-    which it asks its client before it acts, or acts on nothing, where it does not by default
-    (``asking``), and its own switch that gives a session no tools, where it takes that apart from
-    its variables (``toolless``), both a single-shot session's (``launch``); a person's login to it
-    (``Login``); the variables it sets in its lab's shell beside what the room gives it
+    command, the first word of its ACP's, which a computer finds as it has it (``adapter.found``),
+    and the arguments that start its ACP; the word its models' names start with
+    (``Adapter.prefix``), which a run names its model by and which the client takes off before it
+    tells the agent its model (none for an adapter, whose models keep their names); its arguments
+    that switch its own sandbox off, and the session mode whose approvals and sandbox are off; the
+    session mode in which it asks its client before it acts, or acts on nothing, where it does not
+    by default (``asking``), and its own switch that gives a session no tools, where it takes that
+    apart from its variables (``toolless``), both a single-shot session's (``launch``); a person's
+    login to it (``Login``); the variables it sets in its lab's shell beside what the room gives it
     (``Adapter.shell``); for a harness that can call a provider of ours, how a folder of the
     session's own is laid to call the one a session is given (``Adapter.provided``), else None for
     one that calls only its vendor's servers; for an ACP adapter of a harness that has none of its
-    own, the line that installs the adapter and the variable that names the harness to it with the
-    harness's command (``runs``), and where the harness keeps its thread in its home (``thread``,
-    its ``Adapter.thread`` there); the variables its start sets, given the model and effort its
-    session names, whether its folder is its person's own, whether it has tools and the session's
-    folder (``environment``: Codex's switch that gives a session no tools among them); and, for one
-    that ends a failed turn as though its model had answered, its error said as the model's last
-    words, the words that say so (``fails``, a regular expression the client matches at their
-    start, with the status its provider refused with among them)."""
+    own, the variable that names the harness to it with the harness's command (``runs``), and where
+    the harness keeps its thread in its home (``thread``, its ``Adapter.thread`` there); the
+    variables its start sets, given the model and effort its session names, whether it has tools and
+    the session's folder (``environment``: Codex's switch that gives a session no tools among them);
+    and, for one that ends a failed turn as though its model had answered, its error said as the
+    model's last words, the words that say so (``fails``, a regular expression the client matches at
+    their start, with the status its provider refused with among them), or the update it sends as
+    its turn fails (``failing``, which an update it sends during the turn holds where it has each of
+    its keys with a value that holds the pattern's), so that its words fail the turn whatever they
+    are."""
 
     name: str
     command: str
     serve: tuple[str, ...]
     prefix: str
     login: Login
-    ignored: Ignored = Ignored()
     sandbox_off: tuple[str, ...] = ()
     mode: str | None = None
     asking: str | None = None
     toolless: Ignored = Ignored()
     shell: tuple[str, ...] = ()
     provided: Callable[[Path, Any], dict[str, str]] | None = None
-    install: str | None = None
     runs: tuple[str, str] | None = None
     thread: str | None = None
-    environment: Callable[[str | None, str | None, bool, bool, Path], Mapping[str, str]] | None = (
-        None
-    )
+    environment: Callable[[str | None, str | None, bool, Path], Mapping[str, str]] | None = None
     fails: str | None = None
-
-
-def _merged(first: Mapping[str, Any], second: Mapping[str, Any]) -> dict[str, Any]:
-    """Two ``_meta``s a session is opened with as one: ``second``'s keys over ``first``'s, a
-    mapping both hold under one key merged in turn (Claude Code's options, of each)."""
-    return {
-        **first,
-        **{
-            key: _merged(first[key], value)
-            if isinstance(value, Mapping) and isinstance(first.get(key), Mapping)
-            else value
-            for key, value in second.items()
-        },
-    }
+    failing: Mapping[str, Any] | None = None
 
 
 # What the session reads of it: the turn's stream and the session's record.
@@ -627,7 +610,7 @@ def adapter(row: Harness):
         harness = harness_of(program)
         if harness is not None:
             return harness.require_model(model, effort)
-        if not model.startswith(row.prefix) or model == row.prefix:
+        if not model.startswith(row.prefix):
             raise ValueError(
                 f"model {model!r} is not one {row.name} runs: its names start {row.prefix}"
             )
@@ -635,7 +618,6 @@ def adapter(row: Harness):
     def start(
         model: str | None,
         effort: str | None,
-        persons: bool,
         directory: Path,
         *,
         tools: bool = True,
@@ -644,15 +626,12 @@ def adapter(row: Harness):
         """A lab's one launch of ``row``'s harness: the client of a turn (``acp_client``), given
         where the session's record lies in its ``directory``, the model and effort its session
         names, where it names them, and the mode whose approvals and sandbox are off, around the
-        harness's ACP, what its person set up kept out on a folder that is ``persons``; for an
-        adapter, the harness this computer has named to it. A session of the run's own
-        (``launch``) gives the client what else it is ``told``; one with no ``tools`` runs with its
-        harness's own switch that gives it none (``Harness.toolless``, or its variables given none,
-        ``Harness.environment``), in its asking mode, every permission it asks refused
+        harness's ACP; for an adapter, the harness this computer has named to it. A session of the
+        run's own (``launch``) gives the client what else it is ``told``; one with no ``tools`` runs
+        with its harness's own switch that gives it none (``Harness.toolless``, or its variables
+        given none, ``Harness.environment``), in its asking mode, every permission it asks refused
         (``--refuse``)."""
-        ignored = row.ignored if persons else Ignored()
         toolless = Ignored() if tools else row.toolless
-        meta = _merged(ignored.meta or {}, toolless.meta or {})
         mode = row.mode if tools else row.asking
         # The harness this computer has, as it finds it (``adapter.found``), where it has one.
         runs = harness_of(program)
@@ -670,23 +649,19 @@ def adapter(row: Harness):
             *(("--model", model) if model is not None else ()),
             *(("--effort", effort) if effort is not None else ()),
             *(("--mode", mode) if mode is not None else ()),
-            *(("--meta", json.dumps(meta)) if meta else ()),
+            *(("--meta", json.dumps(toolless.meta)) if toolless.meta else ()),
             *(() if tools else ("--refuse",)),
             *told,
             *(("--fails", row.fails) if row.fails is not None else ()),
+            *(("--failing", json.dumps(row.failing)) if row.failing is not None else ()),
             "--",
             row.command,
             *row.serve,
             *row.sandbox_off,
-            *ignored.arguments,
             *toolless.arguments,
         ]
         environment = {
-            **(
-                {}
-                if row.environment is None
-                else row.environment(model, effort, persons, tools, directory)
-            ),
+            **({} if row.environment is None else row.environment(model, effort, tools, directory)),
             **({row.runs[0]: harness} if row.runs is not None and harness is not None else {}),
         }
         return command, environment
@@ -749,7 +724,6 @@ def adapter(row: Harness):
         command, own = start(
             session.model,
             session.effort,
-            folder is not None and row.login.own(folder),
             directory,
             tools=False,
             told=("--system-prompt", str(directory / "instructions.txt"), "--cwd", str(empty)),
@@ -818,7 +792,6 @@ def adapter(row: Harness):
         clear_caches=functools.partial(clear_caches, kept=kept),
         thread_files=thread_files,
         login=row.login,
-        listed=lambda path, folder: None,
         decode=decode,
         rollouts=rollouts,
         thread_file=thread_file,
@@ -836,38 +809,17 @@ def adapter(row: Harness):
         script=None,
         provider=None,
         words=(),
-        install=row.install,
         harness=None if row.runs is None else row.runs[1],
     )
     return program
 
 
-def _cursor_lasts(stored: Any) -> float | None:
-    """When a Cursor login stops working, as its CLI stores it: at once once it says it signed out
-    (``signedOut``); else None, since it keeps a refresh token and no end of it."""
-    return 0.0 if isinstance(stored, dict) and stored.get("signedOut") else None
-
-
 # Cursor's CLI, `cursor-agent` (Grok Build's since 30 November 2026), on its person's login: it
-# calls only Cursor's servers. Its ACP is `cursor-agent acp`, a command its `--help` does not list.
-# Its login is, on a Mac, two items of the Keychain under one service each whatever folder it is
-# given (`cursor-access-token`, `cursor-refresh-token`, each the same JWT), and on Linux
-# `$XDG_CONFIG_HOME/cursor/auth.json` (else under the HOME it is given), or there a mark that the
-# system's secret store holds it; its vendor's installer lays it in ~/.local/bin. Its models are its
-# ACP's values, each a model at its one effort (`claude-haiku-5-5[thinking=true,…]`), which the
-# client chooses by the name it gives each (`claude-haiku-5-5`): it offers no effort of its own.
-# It keeps its model, the grants it is given always and its sessions in its config folder, so each
-# session has one of its own (``_cursor_folder``). Each turn it reports no usage, and no
+# calls only Cursor's servers. Its models are its ACP's values, each a model at its one effort
+# (`claude-haiku-5-5[thinking=true,…]`), which the client chooses by the name it gives each
+# (`claude-haiku-5-5`): it offers no effort of its own. Each turn it reports no usage, and no
 # `agentInfo`. Of its modes, `ask` makes no edit and runs no command (a single-shot session's).
 # (2026.12.02-5c6ebdc, on a Mac, the ACP plan's step 2.)
-def _cursor_folder(
-    model: str | None, effort: str | None, persons: bool, tools: bool, directory: Path
-) -> dict[str, str]:
-    """A session's own config folder for Cursor, in its home: Cursor keeps its model there, which
-    every session under one folder shares, and the grants its client gives it always."""
-    return {"CURSOR_CONFIG_DIR": str(directory / HOME / "cursor")}
-
-
 CURSOR = Harness(
     name="Cursor",
     command="cursor-agent",
@@ -879,14 +831,7 @@ CURSOR = Harness(
         model="https://api2.cursor.sh",
         hosts=("api2.cursor.sh:443", "cursor.com:443"),
         variable="XDG_CONFIG_HOME",
-        sign_in=("login",),
-        keychain="cursor-access-token",
-        suffixed=False,
-        lasts=_cursor_lasts,
-        default=".config",
-        install="curl https://cursor.com/install -fsS | bash",
     ),
-    environment=_cursor_folder,
 )
 
 
@@ -906,15 +851,6 @@ CURSOR = Harness(
 # A command still running after two minutes, where its model gave no longer wait, goes on in the
 # background and is said to the model when it ends; the turn's end ends it. (2.4.3 on the research
 # box, the ACP plan's OpenCode step.)
-def _opencode_environment(
-    model: str | None, effort: str | None, persons: bool, tools: bool, directory: Path
-) -> dict[str, str]:
-    """What every OpenCode lab is started with: the switches that keep out what a lab's folder sets
-    up for OpenCode (`opencode.json`, `.opencode/`, `AGENTS.md`), and for Claude Code, which
-    OpenCode reads too (`CLAUDE.md`, `.claude`'s skills)."""
-    return {"OPENCODE_DISABLE_PROJECT_CONFIG": "1", "OPENCODE_DISABLE_CLAUDE_CODE": "1"}
-
-
 def _opencode_provided(folder: Path, session) -> dict[str, str]:
     """A folder of the session's own, which needs nothing laid in it: a configuration, in the
     variable OpenCode reads one from beside its files, that sends the provider its model names to
@@ -943,10 +879,6 @@ OPENCODE = Harness(
         # Its Console, which its own sign-in and its refresh reach.
         hosts=("opencode.ai:443",),
         variable="XDG_DATA_HOME",
-        sign_in=("auth", "login"),
-        default=".local/share",
-        install="curl -fsSL https://opencode.ai/v2/install | bash",
-        laid=".opencode/bin",
     ),
     # Its agent that runs every tool unasked, but a `.env` file's read.
     mode="build",
@@ -961,8 +893,17 @@ OPENCODE = Harness(
         "XDG_DATA_HOME",
     ),
     provided=_opencode_provided,
-    environment=_opencode_environment,
 )
+
+
+@functools.cache
+def named(word: str) -> Adapter:
+    """The record of any harness that speaks ACP, by the ``word`` its computer's person added it by
+    (``rosa_local.harnesses``): what ACP says of it is all our end knows. Its computer starts it."""
+    login = Login(file="", model="", hosts=(), variable="")
+    return adapter(Harness(word, word, (), f"{word}:", login))
+
+
 # Every harness that speaks ACP that a computer offers, one record each, which the table lists
 # (``adapter.programs``).
 ADAPTERS = (adapter(CURSOR), adapter(OPENCODE))

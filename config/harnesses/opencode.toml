@@ -1,0 +1,14 @@
+# OpenCode 2. What a lab's folder sets up for it, and for Claude Code, which it reads too, is kept out.
+word = "opencode"
+names = ["OpenCode"]
+ids = ["opencode"]
+command = "opencode"
+serve = ["acp"]
+chat = "OPENCODE"
+# Its agent that runs every tool unasked, but a `.env` file's read.
+mode = "build"
+
+[env]
+XDG_DATA_HOME = "~/.local/share"
+OPENCODE_DISABLE_PROJECT_CONFIG = "1"
+OPENCODE_DISABLE_CLAUDE_CODE = "1"

@@ -39,6 +39,7 @@ from rosa_local.reading import jsonl_gained, jsonl_records
 from runtime._json import json
 
 if TYPE_CHECKING:
+    from rosa_local import harnesses
     from rosa_local.codex import Provider
 
 HOST = re.compile(r"[A-Za-z0-9*][A-Za-z0-9*.-]*")
@@ -480,7 +481,7 @@ def program_of(session: Session) -> adapter.Adapter:
     (``adapter.on``), walled or not; the run's own sessions, one with no lab and the look (a lab
     with a grader), start as its program's own launch writes them until the ACP plan's phase 4."""
     if session.harness is not None:
-        program = next(each for each in adapter.programs() if each.command == session.harness)
+        program = adapter.harness(session.harness)
     else:
         program = adapter.of(session.model or "")
     return program if session.lab is None or session.lab.grader else adapter.on(program)
@@ -528,6 +529,9 @@ def shell(lab: Lab, directory: Path) -> dict[str, str]:
     return {
         **lab.environment,
         **(proxy_environment() if lab.network.reach and lab.walled else {}),
+        # On a person's computer a lab's home shows its person's, and their Git's own settings (a
+        # signing key, a helper) are none of its commits'.
+        **({} if lab.walled else {"GIT_CONFIG_GLOBAL": os.devnull}),
         **identity(),
         "PATH": ":".join(
             (*python, *lab.path, *fallback, str(lab_cli.config(directory)), system_path(lab))
@@ -595,22 +599,24 @@ def one_launch(session: Session, program: adapter.Adapter) -> tuple[list[str], d
     or the one an ACP client starts (``rosa_local.acp``); and the environment it starts
     with, its lab's shell's (``shell``: its commands on its PATH, its task's variables, the
     home whose profile keeps them), its setup's folder named by the harness's own variable
-    (``Login.named``), and the variables its start sets. On the harness's own folder, its person's
-    everyday one (``Login.own``), it keeps out what its person set up there (``Adapter.start``);
-    any other folder a row names was set up for labs, and runs as it is. Its working folder is its
+    (``Login.named``), and the variables its start sets; on a person's computer, the harness its
+    person added there (``_persons_launch``). Its working folder is its
     lab's folder (``_turn``) and its charter and brief are its first message (``turns``): nothing
     else of ours. A setup that names no folder runs on a folder of the session's own that its
     record lays to call the provider this process's environment names (``provided``), as a
     computer with no labs home has, the run's machine's among them."""
     lab, login = session.lab, program.login
     assert lab is not None and login is not None
+    if not lab.walled and session.harness is not None:
+        from rosa_local import harnesses
+
+        if (harness := harnesses.named(session.harness)) is not None:
+            return _persons_launch(session, lab, harness)
     found = adapter.found(program)
     if found is None:
         raise RuntimeError(f"{program.name} ({program.command}) is not on this computer")
     folder, provided = session.home, {}
-    command, own = program.start(
-        session.model, session.effort, folder is not None and login.own(folder), session.directory
-    )
+    command, own = program.start(session.model, session.effort, session.directory)
     command = [found if word == program.command else word for word in command]
     if folder is None:
         folder = session.directory / program.home
@@ -628,6 +634,23 @@ def one_launch(session: Session, program: adapter.Adapter) -> tuple[list[str], d
         **own,
     }
     return command, environment
+
+
+def _persons_launch(
+    session: Session, lab: Lab, harness: harnesses.Harness
+) -> tuple[list[str], dict[str, str]]:
+    """A lab's one launch on a person's computer: the ``harness`` its person added there
+    (``rosa_local.harnesses``), with its facts, in a home that shows its person's, its programs'
+    folders last on the lab's PATH."""
+    from rosa_local import harnesses
+
+    command, own, path = harnesses.start(harness, session.model, session.effort, session.directory)
+    (session.directory / "command.json").write_text(
+        json.dumps(command, indent=2) + "\n", encoding="utf-8"
+    )
+    environment = {**shell(lab, session.directory), **own}
+    harnesses.home(Path(environment["HOME"]))
+    return command, {**environment, "PATH": f"{environment['PATH']}:{path}"}
 
 
 async def turns(

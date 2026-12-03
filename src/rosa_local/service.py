@@ -22,8 +22,8 @@ version on trial once, so that it updates itself (``rosa_local.update``).
 
 Run as ``rosa-local service on [--root ROOT] [--cache CACHE] [--token-file KEY]``, its folders
 ``ROOT`` and ``CACHE`` unless named, ``rosa-local service off`` and ``rosa-local service status``
-(JSON: ``{"on", "active", "launched"}``). It names no labs home: its agents run on its setups,
-one for each program on its own login folder (``rosa_local.setups.defaults``).
+(JSON: ``{"on", "active", "launched"}``). Its agents run on the harnesses its person added
+(``rosa_local.harnesses``).
 """
 
 from __future__ import annotations

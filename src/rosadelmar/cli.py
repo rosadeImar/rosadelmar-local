@@ -27,6 +27,8 @@
         rosadelmar to every agent installed here, as `connect --agent all` does
     rosadelmar computer status | doctor | service on|off|status
         where this computer stands, and its service's own verbs, as `--help` of each says
+    rosadelmar computer harness [add WORD [-- COMMAND...] | remove WORD]
+        the programs this computer's agents run on, each with its models, one added or removed
     rosadelmar computer list | pair --user-code CODE | revoke --id ID
         the site's `computer` tool, as any tool
     rosadelmar update [--now] [on|off]
@@ -794,7 +796,7 @@ class Relay:
 # other `computer` call is the site's `computer` tool (`computer list`, `pair --user-code CODE`,
 # `revoke --id ID`). rosa-local's own `pair` is no verb here: `computer pair` is the tool's, and
 # `computer setup` pairs wherever this computer keeps no key.
-ROSA_LOCAL_VERBS = ("setup", "status", "doctor", "service")
+ROSA_LOCAL_VERBS = ("setup", "status", "doctor", "service", "harness")
 
 
 def rosa_local(argv: list[str]) -> int:
@@ -1096,8 +1098,8 @@ def main(argv: list[str]) -> int:
         return uninstall(argv[1:])
     if argv[0] == "upload":
         return upload(argv[1:])
-    # `computer setup|status|doctor|service` are rosa-local's; `computer NAME=VALUE…` is the tool's,
-    # as any tool.
+    # `computer setup|status|doctor|service|harness` are rosa-local's; `computer NAME=VALUE…` is the
+    # tool's, as any tool.
     if argv[0] == "computer" and argv[1:2] and argv[1] in ROSA_LOCAL_VERBS:
         return rosa_local(argv[1:])
     tools = {tool["name"]: tool for tool in mcp("tools/list", {})["tools"]}

@@ -12,16 +12,13 @@ plain request stays plain.
 
 from __future__ import annotations
 
-import base64
 import hashlib
-import itertools
 import os
 import re
 import subprocess
 import sys
 import tempfile
 import threading
-import tomllib
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from functools import cache
@@ -29,8 +26,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-from rosa_local import acp, lab_cli
-from rosa_local.adapter import Adapter, Listed, Login, Script, Words, found, version
+from rosa_local import acp, harnesses, lab_cli
+from rosa_local.adapter import Adapter, Login, Script, Words, found
 from rosa_local.reading import jsonl_records
 from rosa_local.session_program import (
     Session,
@@ -62,19 +59,6 @@ SCRIPT = Script(
 INPUTS = ("charter.txt", "model-catalog.json")
 # What switches its own sandbox and its approvals off: its lab's container is the one wall.
 SANDBOX_OFF = ("--dangerously-bypass-approvals-and-sandbox",)
-# What keeps out what its person set up in their own folder, on a lab started there: its
-# `config.toml` (its MCP servers, model, profiles and features), its login kept, and the features
-# that would bring its account's own in all the same (its apps, the connectors of its ChatGPT
-# account, and its plugins, local and remote), which load with no configuration (0.154.0).
-IGNORED = (
-    "--ignore-user-config",
-    "--disable",
-    "apps",
-    "--disable",
-    "plugins",
-    "--disable",
-    "remote_plugin",
-)
 # Its tools by what a reader makes of them: the shell, the tools that write a lab's files, and
 # those that wait.
 SHELLS = frozenset({SCRIPT.command, *SCRIPT.shells, "local_shell_call"})
@@ -102,25 +86,6 @@ THREAD = f"{HOME}/sessions/"
 KEPT = (THREAD, f"{HOME}/config.toml", f"{HOME}/installation_id", f"{HOME}/.tmp/plugins.sha")
 
 
-def _lasts(stored: Any) -> float | None:
-    """When a ChatGPT login stops working, as 0.170.0 stores it (``tokens``): where it keeps no
-    refresh token, its access token's end, the ``exp`` its JWT claims. None for an API key, and
-    while it keeps a refresh token, whose end it does not store, so that a refresh may still renew
-    it."""
-    if not isinstance(stored, dict) or stored.get("OPENAI_API_KEY"):
-        return None
-    tokens = stored.get("tokens")
-    if not isinstance(tokens, dict) or tokens.get("refresh_token"):
-        return None
-    access = tokens.get("access_token")
-    if not isinstance(access, str) or access.count(".") != 2:
-        return None
-    claims = access.split(".")[1]
-    said = json.loads(base64.urlsafe_b64decode(claims + "=" * (-len(claims) % 4)))
-    end = said.get("exp") if isinstance(said, dict) else None
-    return float(end) if isinstance(end, int | float) else None
-
-
 # A person's ChatGPT login in a shared home: Codex writes `auth.json` by a rename, calls its model
 # at chatgpt.com, signs in and refreshes at auth.openai.com, and its tokens are two JWTs and a
 # refresh token tagged `rt.1.`.
@@ -129,17 +94,13 @@ LOGIN = Login(
     model="https://chatgpt.com/backend-api/codex",
     hosts=("auth.openai.com:443",),
     variable="CODEX_HOME",
-    # By a code its person enters on another device, which needs no browser here.
-    sign_in=("login", "--device-auth"),
-    lasts=_lasts,
-    default=".codex",
-    # Its standalone installer, which needs neither npm nor Homebrew.
-    install="curl -fsSL https://chatgpt.com/codex/install.sh | sh",
 )
 _PROVIDER = "rmd"
 _STREAM_IDLE_TIMEOUT_MS = 43_200_000
 # A provider's momentary refusal. Codex does not retry a 429, whatever ``request_max_retries`` says,
-# and ends the turn on it, as on a 5xx it kept getting, with "exceeded retry limit, last status:".
+# and ends the turn on it with "exceeded retry limit, last status:". A 5xx it kept getting Codex
+# 0.172 says otherwise ("unexpected status 503 Service Unavailable: …", a 500 as "We’re currently
+# experiencing high demand, …", with no status), which this does not hold.
 _REFUSED = re.compile(r"exceeded retry limit, last status: (?:429|5\d\d)\b")
 _SINGLE_SHOT_FEATURES = (
     "shell_tool",
@@ -242,40 +203,6 @@ def catalog() -> Mapping[str, Mapping[str, Any]]:
             {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": home},
             Path(home),
         )
-
-
-def listed(path: str, folder: Path) -> Listed:
-    """Codex's version, as ``path --version`` says it, and the models its catalog names for the
-    login in ``folder``, which it refreshes from that login's provider (else the one it ships),
-    each with the oldest Codex that runs it (``minimal_client_version``)."""
-    said = subprocess.run(
-        [path, "--version"],
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        text=True,
-        timeout=120,
-        check=True,
-    )
-    number = version(said.stdout)
-    if number is None:
-        raise ValueError(f"codex --version says no version: {said.stdout.strip()!r}")
-    entries = _catalog(path, dict(os.environ), folder)
-    return Listed(
-        number,
-        {slug: entry.get("minimal_client_version") for slug, entry in entries.items()},
-        f"the models Codex offers this {_login_kind(folder)}",
-    )
-
-
-def _login_kind(folder: Path) -> str:
-    """The kind of login ``folder`` holds, as its person knows it, from its file's ``auth_mode``:
-    its list of models is that login's, and a ChatGPT login is offered fewer models than Codex
-    ships (Codex 0.173.0 refuses the others "when using Codex with a ChatGPT account")."""
-    try:
-        mode = json.loads((folder / LOGIN.file).read_text()).get("auth_mode")
-    except (OSError, ValueError, AttributeError):
-        mode = None
-    return {"chatgpt": "ChatGPT login", "apikey": "API-key login"}.get(mode, "login")
 
 
 def _catalog(path: str, environment: Mapping[str, str], home: Path) -> dict[str, Any]:
@@ -544,17 +471,15 @@ def launch(session: Session) -> tuple[list[str], dict[str, str]]:
 
 
 def start(
-    model: str | None, effort: str | None, persons: bool, directory: Path
+    model: str | None, effort: str | None, directory: Path
 ) -> tuple[list[str], dict[str, str]]:
     """A lab's one launch of Codex: ``codex exec``, its approvals and its sandbox off, its stream in
     JSON lines, in a folder that need not be a Git repository's, its first message on stdin, at the
-    ``model`` and ``effort`` its session names where it names them, what its person set up kept out
-    on a folder that is ``persons`` (``IGNORED``); it sets no variable."""
+    ``model`` and ``effort`` its session names where it names them; it sets no variable."""
     command = [
         COMMAND,
         "exec",
         *SANDBOX_OFF,
-        *(IGNORED if persons else ()),
         "--json",
         "--skip-git-repo-check",
         *(("-m", model) if model is not None else ()),
@@ -1188,36 +1113,17 @@ def _request_differences(captured: list[dict[str, Any]], *, model: str, effort: 
 # (`CODEX_PATH`, else its own), on the login in `CODEX_HOME`, in its mode with no approvals and no
 # sandbox. It gives Codex the session's configuration it is started with (`CODEX_CONFIG`,
 # ``_configured``).
-def _servers() -> dict[str, dict[str, bool]]:
-    """Each MCP server its person set up in their own Codex folder, off by its name."""
-    assert LOGIN.default is not None
-    try:
-        held = (Path.home() / LOGIN.default / "config.toml").read_text(encoding="utf-8")
-    except FileNotFoundError:
-        return {}
-    return {name: {"enabled": False} for name in tomllib.loads(held).get("mcp_servers", {})}
-
-
 def _configured(
-    model: str | None, effort: str | None, persons: bool, tools: bool, directory: Path
+    model: str | None, effort: str | None, tools: bool, directory: Path
 ) -> dict[str, str]:
     """What `codex-acp` gives each session of Codex: the model and effort it runs at, which a
     session it goes on with must resume at, as Codex resolves them again as it resumes one and warns
-    in its reply where they differ; on its person's own folder, the features of what keeps their
-    setup out (``IGNORED``) and each MCP server they set up there off (``_servers``), since the
-    `app-server` it starts takes no `--ignore-user-config`, and adds what it is given to what their
-    file holds; and to a session with no tools, none (``_NO_TOOLS``), its model's entry of this
-    computer's Codex catalog with none laid in its folder (``_SINGLE_SHOT_ENTRY``), as a single-shot
-    session of Codex's own launch has them. Its shell inherits all but its provider's key
-    (``provided``), as Codex's own launch of a lab gives its shell none of it."""
-    features = {
-        **(
-            {name: False for flag, name in itertools.pairwise(IGNORED) if flag == "--disable"}
-            if persons
-            else {}
-        ),
-        **({} if tools else _NO_TOOLS["features"]),
-    }
+    in its reply where they differ; and to a session with no tools, none (``_NO_TOOLS``), its
+    model's entry of this computer's Codex catalog with none laid in its folder
+    (``_SINGLE_SHOT_ENTRY``), as a single-shot session of Codex's own launch has them. Its shell
+    inherits all but its provider's key (``provided``), as Codex's own launch of a lab gives its
+    shell none of it."""
+    features = {} if tools else _NO_TOOLS["features"]
     if not tools:
         entry = _entry_of(model)
         entry.update(_SINGLE_SHOT_ENTRY)
@@ -1231,7 +1137,6 @@ def _configured(
             else {**_NO_TOOLS, "model_catalog_json": str(directory / "model-catalog.json")}
         ),
         **({"features": features} if features else {}),
-        **({"mcp_servers": _servers()} if persons else {}),
         "shell_environment_policy": {"exclude": ["LLM_API_KEY"]},
     }
     return {"CODEX_CONFIG": json.dumps(config)}
@@ -1243,17 +1148,15 @@ ACP = acp.Harness(
     serve=(),
     prefix="",
     login=LOGIN,
-    mode="agent-full-access",
+    mode=harnesses.facts(COMMAND).mode,
     asking="read-only",
-    install="npm install -g @agentclientprotocol/codex-acp",
     runs=("CODEX_PATH", COMMAND),
     thread=THREAD.removeprefix(f"{HOME}/"),
     shell=SHELL,
     provided=provided,
     environment=_configured,
-    # codex-acp ends a turn its provider refused as one its model answered, with Codex's error as
-    # the model's last words, to a client of protocol 1: a momentary refusal is one still.
-    fails=_REFUSED.pattern,
+    fails=harnesses.facts(COMMAND).fails,
+    failing=harnesses.facts(COMMAND).failing,
 )
 ADAPTER = Adapter(
     name=NAME,
@@ -1279,7 +1182,6 @@ ADAPTER = Adapter(
     clear_caches=clear_caches,
     thread_files=thread_files,
     login=LOGIN,
-    listed=listed,
     decode=decode,
     rollouts=rollouts,
     thread_file=thread_file,
