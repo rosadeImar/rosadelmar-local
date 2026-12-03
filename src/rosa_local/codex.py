@@ -82,6 +82,21 @@ SHELLS = frozenset({SCRIPT.command, *SCRIPT.shells, "local_shell_call"})
 _READ = frozenset({"reasoning", "additional_tools", "compaction", "compaction_summary"})
 WRITERS = frozenset({SCRIPT.patch})
 WAITS = frozenset({SCRIPT.wait, SCRIPT.sleep})
+# The variables it sets in its lab's shell beside what the room gives it (``Adapter.shell``),
+# started by its own launch or through its ACP adapter.
+SHELL = (
+    "CODEX_*",
+    "COLORTERM",
+    "GH_PAGER",
+    "GIT_PAGER",
+    "LANG",
+    "LC_ALL",
+    # Its provider's key, where its one launch runs on a folder laid to call one.
+    "LLM_API_KEY",
+    "NO_COLOR",
+    "PAGER",
+    "TERM",
+)
 # Where its thread lives in its home, and what of its home a seal keeps: the thread, its
 # configuration and the identities a resume reads.
 THREAD = f"{HOME}/sessions/"
@@ -625,11 +640,12 @@ def _last_error(events: Path) -> str | None:
     return errors.get("turn.failed") or errors.get("error")
 
 
-def _rollouts(directory: Path) -> list[Path]:
-    """A session's rollouts, written plain or already compressed where a capture stopped short."""
+def _rollouts(directory: Path, home: str = HOME) -> list[Path]:
+    """A session's rollouts, written plain or already compressed where a capture stopped short, in
+    its ``home`` (``rollouts``)."""
     return sorted(
         path
-        for path in (directory / HOME / "sessions").rglob("*")
+        for path in (directory / home / "sessions").rglob("*")
         if path.name.endswith((".jsonl", ".jsonl.zst")) and not path.name.startswith(".")
     )
 
@@ -651,10 +667,12 @@ def instructions(charter: str, brief: str) -> str:
     return charter
 
 
-def rollouts(directory: Path) -> list[Path]:
-    """A session's rollout files, in order: the live ones and the packed ones sealing leaves."""
-    home = directory / THREAD
-    found = sorted(home.rglob("rollout-*.jsonl*")) if home.is_dir() else []
+def rollouts(directory: Path, home: str = HOME) -> list[Path]:
+    """A session's rollout files, in order: the live ones and the packed ones sealing leaves; in
+    its home, or in ``home``, the folder of its own in the session's home that Codex's ACP adapter
+    lays it (``rosa_local.acp``)."""
+    folder = directory / home / "sessions"
+    found = sorted(folder.rglob("rollout-*.jsonl*")) if folder.is_dir() else []
     return [
         path
         for path in found
@@ -975,8 +993,9 @@ def _lab_resources(directory: Path) -> dict[str, Any]:
         return {}
 
 
-def read_evidence(directory: Path) -> dict[str, Any]:
-    """Reduce a session's rollouts once, keeping unavailable evidence explicit."""
+def read_evidence(directory: Path, home: str = HOME) -> dict[str, Any]:
+    """Reduce a session's rollouts once, in its ``home`` (``rollouts``), keeping unavailable
+    evidence explicit."""
     events = directory / "events.jsonl"
     diagnostics = []
 
@@ -988,7 +1007,7 @@ def read_evidence(directory: Path) -> dict[str, Any]:
                 diagnostics.append({"artifact": str(path.relative_to(directory)), **record})
 
     primary_id = _thread_id(records(events)) if events.is_file() else None
-    rollouts = _rollouts(directory)
+    rollouts = _rollouts(directory, home)
     responses: dict[str, dict[str, Any]] = {}
     response_times: dict[str, str] = {}
     response_models: dict[str, str | None] = {}
@@ -1215,6 +1234,8 @@ ACP = acp.Harness(
     asking="read-only",
     install="npm install -g @agentclientprotocol/codex-acp",
     runs=("CODEX_PATH", COMMAND),
+    thread=THREAD.removeprefix(f"{HOME}/"),
+    shell=SHELL,
     provided=provided,
     environment=_configured,
     # codex-acp ends a turn its provider refused as one its model answered, with Codex's error as
@@ -1237,19 +1258,7 @@ ADAPTER = Adapter(
     sandbox_off=SANDBOX_OFF,
     home=HOME,
     inputs=INPUTS,
-    shell=(
-        "CODEX_*",
-        "COLORTERM",
-        "GH_PAGER",
-        "GIT_PAGER",
-        "LANG",
-        "LC_ALL",
-        # Its provider's key, where its one launch runs on a folder laid to call one.
-        "LLM_API_KEY",
-        "NO_COLOR",
-        "PAGER",
-        "TERM",
-    ),
+    shell=SHELL,
     single_shot=check_single_shot,
     reachable=reachable,
     thread=THREAD,

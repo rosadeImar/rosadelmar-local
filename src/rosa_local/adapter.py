@@ -282,13 +282,15 @@ class Adapter:
     # The reader of its transcript: its decoder of a file's records into the common events, its
     # thread files and whether a name is one, the model instructions as it frames a lab's, what
     # its model said, the session's evidence, and what a call typed, ran and posted and what a
-    # part of a reply is.
+    # part of a reply is. Its thread files and evidence are read in its home, or for a harness an
+    # ACP adapter runs, given the folder of its own the adapter lays it in a session's home
+    # (``harness_home``), in that.
     decode: Callable[..., Iterator[dict[str, Any]]]
-    rollouts: Callable[[Path], list[Path]]
+    rollouts: Callable[..., list[Path]]
     thread_file: Callable[[str], bool]
     instructions: Callable[[str, str], str]
     assistant_text: Callable[[Path], str]
-    read_evidence: Callable[[Path], dict[str, Any]]
+    read_evidence: Callable[..., dict[str, Any]]
     typed_text: Callable[[Mapping[str, Any]], str]
     typed_commands: Callable[[Mapping[str, Any]], list[str]]
     typed_posts: Callable[[Mapping[str, Any]], list[str]]
@@ -344,6 +346,27 @@ def harness_of(program: Adapter) -> Adapter | None:
     if program.harness is None:
         return None
     return next((each for each in programs() if each.command == program.harness), None)
+
+
+def harness_home(program: Adapter) -> str | None:
+    """Where an ACP adapter's record lays its harness a folder of its own, in a session's folder:
+    its home's folder of the harness's name (``rosa_local.acp``); None for a record that is its own
+    program."""
+    return None if program.harness is None else f"{program.home}/{program.harness}"
+
+
+def harness_file(name: str) -> Adapter | None:
+    """The harness whose folder of its own in a session's home (``harness_home``) holds a session's
+    file of this name, or None. What a harness keeps there is its own, read for its usage alone
+    (``session_program.priced``), and no thread of the session's."""
+    return next(
+        (
+            harness_of(record)
+            for record in every()
+            if (home := harness_home(record)) is not None and name.startswith(f"{home}/")
+        ),
+        None,
+    )
 
 
 def on(program: Adapter, walled: bool) -> Adapter:
@@ -427,11 +450,11 @@ def at(directory: Path) -> Adapter:
 
 
 def reading(name: str) -> Adapter:
-    """The program whose decoder reads a session's file of this name: the one whose thread file
-    it is, else Codex's (its rollouts, and the stream of either program, which says nothing to
-    another's decoder)."""
+    """The program whose decoder reads a session's file of this name: the harness whose own folder
+    holds it (``harness_file``), else the one whose thread file it is, else Codex's (its rollouts,
+    and the stream of either program, which says nothing to another's decoder)."""
     default = _table()[0]
-    return next(
+    return harness_file(name) or next(
         (record for record in every() if record is not default and record.thread_file(name)),
         default,
     )
@@ -447,6 +470,8 @@ __all__ = [
     "at",
     "every",
     "found",
+    "harness_file",
+    "harness_home",
     "harness_of",
     "of",
     "on",

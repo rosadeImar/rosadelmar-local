@@ -27,6 +27,9 @@ from typing import Any, Callable, Mapping, NoReturn, Sequence
 
 # How long a process stopped has between its SIGTERM and its SIGKILL.
 GRACE_SECONDS = 5
+# What Linux reads of a process to choose which it kills as memory runs out, and the score of one it
+# kills first, which all that process starts has too.
+SCORE, FIRST = "oom_score_adj", 1000
 
 
 @dataclass(slots=True)

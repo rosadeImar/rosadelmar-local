@@ -30,11 +30,14 @@ from rosa_local.reading import jsonl_records
 from runtime._json import json
 
 # Where a session's record lies in its folder, and what of the session's home a seal keeps: the
-# record alone. The rest of the home is its harness's, kept only as a cache.
+# record, and for an adapter its harness's own thread (``adapter``). The rest of the home is its
+# harness's, kept only as a cache.
 HOME = "native-home"
 THREAD = f"{HOME}/acp/"
 # The empty folder of its own a single-shot session runs in, in its session's folder.
 EMPTY = "empty"
+# What an adapter's harness's own evidence gives a session's in place of the record's: its usage.
+PRICED = ("response_usage", "usage", "usage_models")
 # The client of a turn, run as a file.
 CLIENT = Path(__file__).with_name("acp_client.py")
 # The tools of an ACP agent by what a reader makes of them, by the kinds ACP gives their calls: the
@@ -91,7 +94,8 @@ class Harness:
     session's own is laid to call the one a session is given (``Adapter.provided``), else None for
     one that calls only its vendor's servers; for an ACP adapter of a harness that has none of its
     own, the line that installs the adapter and the variable that names the harness to it with the
-    harness's command (``runs``); the variables its start sets, given the model and effort its
+    harness's command (``runs``), and where the harness keeps its thread in its home (``thread``,
+    its ``Adapter.thread`` there); the variables its start sets, given the model and effort its
     session names, whether its folder is its person's own, whether it has tools and the session's
     folder (``environment``: Codex's switch that gives a session no tools among them); and, for one
     that ends a failed turn as though its model had answered, its error said as the model's last
@@ -112,6 +116,7 @@ class Harness:
     provided: Callable[[Path, Any], dict[str, str]] | None = None
     install: str | None = None
     runs: tuple[str, str] | None = None
+    thread: str | None = None
     environment: Callable[[str | None, str | None, bool, bool, Path], Mapping[str, str]] | None = (
         None
     )
@@ -187,19 +192,27 @@ def thread_files(home: Path, thread: str) -> list[Path]:
     return []
 
 
-def clear_caches(directory: Path) -> None:
+def clear_caches(directory: Path, kept: tuple[str, ...]) -> None:
     """Remove what a stopped session kept only as a cache, once its evidence is read: all of its
-    home but its record, its harness's own files among it."""
+    home but what its record keeps (``kept``, each a folder), its harness's other files among it."""
     home = directory / HOME
     if not home.is_dir():
         return
-    for path in home.iterdir():
-        if path.name == "acp":
-            continue
-        if path.is_dir() and not path.is_symlink():
-            shutil.rmtree(path)
-        else:
-            path.unlink()
+
+    def clear(folder: Path) -> None:
+        for path in folder.iterdir():
+            name = f"{path.relative_to(directory).as_posix()}/"
+            if any(name.startswith(entry) for entry in kept):
+                continue
+            if path.is_dir() and not path.is_symlink():
+                if any(entry.startswith(name) for entry in kept):
+                    clear(path)
+                else:
+                    shutil.rmtree(path)
+            else:
+                path.unlink()
+
+    clear(home)
 
 
 def _texts(content: Any) -> list[str]:
@@ -569,8 +582,20 @@ def resume(command: list[str], thread: str) -> list[str]:
 def adapter(row: Harness):
     """The record of ``row``'s harness: the one launch, the readers and the login of every ACP
     harness, with ``row``'s facts."""
+    # An adapter's harness keeps its own files in a folder of its own in the session's home
+    # (``provided``). Of them its thread, a request a line, is kept beside the record and read for
+    # its usage alone: it prices the session (``read_evidence`` and `session_program.priced`),
+    # which the record, a turn a line and short of its provider's count, cannot. It is the one
+    # exception to the record being a session's transcript for every reader, to be deleted once the
+    # adapters say each request's usage (the ACP plan's Decision 17).
+    own = None if row.runs is None else f"{HOME}/{row.runs[1]}"
+    kept = (THREAD,) if own is None else (THREAD, f"{own}/{row.thread}")
 
     def require_model(model: str, effort: str) -> None:
+        # An adapter's models are its harness's (``harness_of``).
+        harness = harness_of(program)
+        if harness is not None:
+            return harness.require_model(model, effort)
         if not model.startswith(row.prefix) or model == row.prefix:
             raise ValueError(
                 f"model {model!r} is not one {row.name} runs: its names start {row.prefix}"
@@ -636,9 +661,17 @@ def adapter(row: Harness):
         return command, environment
 
     def provided(folder: Path, session) -> dict[str, str]:
+        """``folder``, a session's own, laid to call its provider. An adapter's harness is laid a
+        folder of its own in it, named by its login's variable, so that what the harness keeps of
+        its own (Codex's rollouts, Claude Code's session files) is no thread a reader of the
+        session reads: the record beside it is the session's transcript."""
         if row.provided is None:
             raise ValueError(f"{row.name} calls only its vendor's servers, on its person's login")
-        return row.provided(folder, session)
+        if row.runs is None:
+            return row.provided(folder, session)
+        own = folder / row.runs[1]
+        own.mkdir(exist_ok=True)
+        return {**row.provided(own, session), **row.login.named(own)}
 
     def launch(session) -> tuple[list[str], dict[str, str]]:
         """A session of the run's own, our instructions its system prompt where its agent takes
@@ -709,7 +742,24 @@ def adapter(row: Harness):
         return command, environment
 
     def model(session) -> str:
+        """The base URL a lab's turns call, behind its room's model door. For an adapter it is its
+        harness's (``harness_of``), where ``provided`` lays the harness to call: the provider this
+        process's environment names when its session is given none, as on a run's machine."""
+        harness = harness_of(program)
+        if harness is not None:
+            return harness.model(session)
         return session.provider.base_url if session.provider is not None else row.login.model
+
+    def evidence(directory: Path) -> dict[str, Any]:
+        """A session's evidence from its record (``read_evidence``), and for an adapter whose
+        harness kept its own thread in its folder of the session's home, as on a run's machine,
+        that thread's usage in its place (``kept``)."""
+        found = read_evidence(directory)
+        harness = harness_of(program)
+        if harness is None or not harness.rollouts(directory, own):
+            return found
+        its_own = harness.read_evidence(directory, own)
+        return {**found, **{key: its_own[key] for key in PRICED}}
 
     program = Adapter(
         name=row.name,
@@ -732,8 +782,8 @@ def adapter(row: Harness):
         single_shot=None,
         reachable=None,
         thread=THREAD,
-        kept=(THREAD,),
-        clear_caches=clear_caches,
+        kept=kept,
+        clear_caches=functools.partial(clear_caches, kept=kept),
         thread_files=thread_files,
         login=row.login,
         listed=lambda path, folder: None,
@@ -742,7 +792,7 @@ def adapter(row: Harness):
         thread_file=thread_file,
         instructions=instructions,
         assistant_text=assistant_text,
-        read_evidence=read_evidence,
+        read_evidence=evidence,
         typed_text=typed_text,
         typed_commands=typed_commands,
         typed_posts=typed_posts,

@@ -61,6 +61,7 @@ from typing import Any
 
 from rosa_local import mask as masks
 from rosa_local.frames import decoded, encoded
+from rosa_local.isolation import FIRST, SCORE
 from rosa_local.session_program import Session, below
 from runtime._json import json
 
@@ -608,7 +609,8 @@ class Runs:
         interpreter its lab's shell runs, which the job body puts first on its command's PATH, so
         that the command's ``python`` is its shell's, with its task's libraries; with its
         ``environment`` and this computer's folders where a sandbox puts its own; the lab's own
-        inputs are where its command's variables name them."""
+        inputs are where its command's variables name them. On Linux it and all it starts are
+        killed first as memory runs out (``isolation.FIRST``), before its lab."""
         environment = {
             **frame["environment"],
             "PATH": os.environ.get("PATH", os.defpath),
@@ -621,7 +623,7 @@ class Runs:
         source = folder / "source"
         stdout, stderr = frame["logs"]
         with (folder / stdout).open("wb") as out, (folder / stderr).open("wb") as err:
-            return subprocess.Popen(
+            process = subprocess.Popen(
                 [str(self.python[0] / "python"), "-I", str(source / program), *words],
                 cwd=source,
                 env=environment,
@@ -630,6 +632,9 @@ class Runs:
                 stderr=err,
                 start_new_session=True,
             )
+        if sys.platform == "linux":
+            Path(f"/proc/{process.pid}/{SCORE}").write_text(str(FIRST))
+        return process
 
     def _ended(
         self,

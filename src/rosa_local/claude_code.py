@@ -94,6 +94,24 @@ WAITS: frozenset[str] = frozenset()
 # The prefix of a grade tool's name, as Claude Code names an MCP server's tools: a look's, and a
 # lab's in a session sealed before its verbs were commands.
 _GRADE = "mcp__grade__"
+# The variables it sets in its lab's shell beside what the room gives it (``Adapter.shell``),
+# started by its own launch or through its ACP adapter.
+SHELL = (
+    "AI_AGENT",
+    "ANTHROPIC_API_KEY",
+    "ANTHROPIC_BASE_URL",
+    "BASH_DEFAULT_TIMEOUT_MS",
+    "BASH_MAX_TIMEOUT_MS",
+    "CLAUDECODE",
+    "CLAUDE_*",
+    "COREPACK_ENABLE_AUTO_PIN",
+    "DISABLE_AUTOUPDATER",
+    "DISABLE_ERROR_REPORTING",
+    "DISABLE_TELEMETRY",
+    "GIT_EDITOR",
+    "NoDefaultCurrentDirectoryInExePath",
+    "SHELL",
+)
 # Where its thread lives in its home, and what of its home a seal keeps: the thread alone.
 THREAD = f"{HOME}/projects/"
 KEPT = (THREAD,)
@@ -491,12 +509,13 @@ def refusal(directory: Path) -> str | None:
     return error if error and _REFUSED.search(error) else None
 
 
-def rollouts(directory: Path) -> list[Path]:
+def rollouts(directory: Path, home: str = HOME) -> list[Path]:
     """A session's files: its own, and a fork's copy of its parent's thread under its own id,
-    written plain or compressed where its seal left them."""
+    written plain or compressed where its seal left them; in its home, or in ``home``, the folder
+    of its own in the session's home that Claude Code's ACP adapter lays it (``rosa_local.acp``)."""
     return sorted(
         path
-        for path in (directory / THREAD).glob("*/*")
+        for path in (directory / home / "projects").glob("*/*")
         if path.name.endswith((".jsonl", ".jsonl.zst")) and not path.name.startswith(".")
     )
 
@@ -908,12 +927,13 @@ def _lab_resources(directory: Path) -> dict[str, Any]:
         return {}
 
 
-def read_evidence(directory: Path) -> dict[str, Any]:
-    """Reduce a session's files once, through the decoder, into the evidence document every
-    program's has. Its usage is its responses' and its compactions' (``decode``): what its last
-    ``cost-state`` holds past its parent's, and the responses of a turn still going on."""
+def read_evidence(directory: Path, home: str = HOME) -> dict[str, Any]:
+    """Reduce a session's files once, in its ``home`` (``rollouts``), through the decoder, into the
+    evidence document every program's has. Its usage is its responses' and its compactions'
+    (``decode``): what its last ``cost-state`` holds past its parent's, and the responses of a turn
+    still going on."""
     diagnostics: list[dict[str, Any]] = []
-    files = rollouts(directory)
+    files = rollouts(directory, home)
     primary = thread_of(directory)
     session_ids: set[str] = set()
     settings: set[tuple[str, str | None]] = set()
@@ -1112,6 +1132,9 @@ ACP = acp.Harness(
     toolless=acp.Ignored(meta={"claudeCode": {"options": {"tools": [], "strictMcpConfig": True}}}),
     install="npm install -g @agentclientprotocol/claude-agent-acp",
     runs=("CLAUDE_CODE_EXECUTABLE", COMMAND),
+    thread=THREAD.removeprefix(f"{HOME}/"),
+    # Its harness's, and its adapter's own: a program Bun built, which says so to what it starts.
+    shell=(*SHELL, "BUN_ENABLE_CRASH_REPORTING"),
     provided=provided,
     environment=lambda model, effort, persons, tools, directory: {
         "BASH_DEFAULT_TIMEOUT_MS": str(WAIT_MS),
@@ -1134,22 +1157,7 @@ ADAPTER = Adapter(
     sandbox_off=SANDBOX_OFF,
     home=HOME,
     inputs=INPUTS,
-    shell=(
-        "AI_AGENT",
-        "ANTHROPIC_API_KEY",
-        "ANTHROPIC_BASE_URL",
-        "BASH_DEFAULT_TIMEOUT_MS",
-        "BASH_MAX_TIMEOUT_MS",
-        "CLAUDECODE",
-        "CLAUDE_*",
-        "COREPACK_ENABLE_AUTO_PIN",
-        "DISABLE_AUTOUPDATER",
-        "DISABLE_ERROR_REPORTING",
-        "DISABLE_TELEMETRY",
-        "GIT_EDITOR",
-        "NoDefaultCurrentDirectoryInExePath",
-        "SHELL",
-    ),
+    shell=SHELL,
     single_shot=check_single_shot,
     reachable=None,
     thread=THREAD,

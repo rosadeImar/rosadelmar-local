@@ -34,7 +34,7 @@ from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any, Protocol
 
 from rosa_local import adapter, lab_cli
-from rosa_local.isolation import RunningIsolation, launch_process, stop_process
+from rosa_local.isolation import FIRST, SCORE, RunningIsolation, launch_process, stop_process
 from rosa_local.reading import jsonl_gained, jsonl_records
 from runtime._json import json
 
@@ -517,7 +517,8 @@ def shell(lab: Lab, directory: Path) -> dict[str, str]:
     Claude Code to itself, whose shell shares it: the lab's variables; its PATH, its lab
     interpreter's folders first where it has one, else this process's Python's, then its task's
     folders, the commands of its verbs (its client's configuration) and the system's programs; its
-    home and its temporary folder in the session's own ``tmp``; who it is; and, where its network
+    home and its temporary folder in the session's own ``tmp``; who it is; on a person's Linux
+    computer, the shell its program runs each command in (``profile``); and, where its network
     reaches a host from its container, its proxy. A work command's job takes it as the shell has
     it, but what is the room's own (``rosa_local.lab_cli``), and puts its own interpreter first."""
     python = tuple(str(path) for path in lab.python)
@@ -531,8 +532,15 @@ def shell(lab: Lab, directory: Path) -> dict[str, str]:
             (*python, *lab.path, *fallback, str(lab_cli.config(directory)), system_path(lab))
         ),
         "HOME": str(private / "home"),
+        **({"SHELL": str(private / "home" / "bash")} if _first(lab) else {}),
         **dict.fromkeys(("TMPDIR", "TMP", "TEMP"), str(private)),
     }
+
+
+def _first(lab: Lab) -> bool:
+    """Whether a lab's shells mark themselves (``profile``): on a person's Linux computer. A
+    container's are marked by its own (``rosa_local.wall``), and a Mac kills by no score."""
+    return not lab.walled and sys.platform == "linux"
 
 
 def profile(lab: Lab, directory: Path) -> None:
@@ -541,11 +549,20 @@ def profile(lab: Lab, directory: Path) -> None:
     run's machine's): it gives it the lab's again, since a login shell resets PATH. On a Mac, where
     a lab runs as its person's own process, the home links its person's keychains, which the
     Keychain finds by the home a program is run with, so that a harness whose login is the
-    Keychain's finds it from this home as from its person's."""
+    Keychain's finds it from this home as from its person's. On a person's Linux computer, a
+    shell marks itself, and so all it starts, as what Linux kills first as memory runs out
+    (``isolation.FIRST``), so that a command that takes it all ends and its lab's program goes on:
+    the one its ``SHELL`` names, as Claude Code and OpenCode run theirs, as it starts bash, and a
+    login shell, as Codex runs its person's, by the profile."""
     environment = shell(lab, directory)
     home = Path(environment["HOME"])
     home.mkdir(parents=True, exist_ok=True)
-    (home / ".profile").write_text(f"export PATH={shlex.quote(environment['PATH'])}\n")
+    first = f"echo {FIRST} >| /proc/self/{SCORE}\n" if _first(lab) else ""
+    (home / ".profile").write_text(f"{first}export PATH={shlex.quote(environment['PATH'])}\n")
+    if first:
+        bash = Path(environment["SHELL"])
+        bash.write_text(f'#!/bin/sh\n{first}exec bash "$@"\n')
+        bash.chmod(0o755)
     if not lab.walled:
         keychains(home)
 
@@ -601,11 +618,13 @@ def one_launch(session: Session, program: adapter.Adapter) -> tuple[list[str], d
     (session.directory / "command.json").write_text(
         json.dumps(command, indent=2) + "\n", encoding="utf-8"
     )
+    # What the record lays names the folder it laid, where that is one of its own within it (an ACP
+    # adapter's harness's, ``rosa_local.acp``).
     environment = {
         **shell(lab, session.directory),
+        **login.named(folder),
         **provided,
         **own,
-        **login.named(folder),
     }
     return command, environment
 
@@ -1030,9 +1049,28 @@ def rollouts(directory: Path) -> list[Path]:
     )
 
 
+def priced(directory: Path) -> list[Path]:
+    """The files whose usage prices a session: its threads (``rollouts``), but where an ACP
+    adapter's harness keeps its own thread in its folder of the session's home, as on a run's
+    machine, that thread, a request a line, in their place: the record says each turn's usage alone,
+    short of its provider's count. Beside a seal's evidence (``Adapter.read_evidence``), the one
+    reader of that thread, until the adapters say each request's usage (the ACP plan's
+    Decision 17)."""
+    own = [
+        path
+        for program in adapter.every()
+        if (harness := adapter.harness_of(program)) is not None
+        for path in harness.rollouts(directory, adapter.harness_home(program))
+    ]
+    return own or rollouts(directory)
+
+
 def thread_file(name: str) -> bool:
-    """Whether a session's file of this name is a thread file of its program."""
-    return any(program.thread_file(name) for program in adapter.every())
+    """Whether a session's file of this name is a thread file of its program: none that a harness
+    keeps in an ACP adapter's folder of its own (``priced``)."""
+    return adapter.harness_file(name) is None and any(
+        program.thread_file(name) for program in adapter.every()
+    )
 
 
 def tools(kind: str) -> frozenset[str]:
@@ -1173,6 +1211,7 @@ __all__ = [
     "record",
     "rollouts",
     "one_launch",
+    "priced",
     "rooms",
     "shell",
     "system_path",

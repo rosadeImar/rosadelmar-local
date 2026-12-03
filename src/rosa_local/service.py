@@ -9,7 +9,11 @@ releases (``rosa_local.release.laid``) serves through their launcher (``program`
 version on trial once, so that it updates itself (``rosa_local.update``).
 
 - On Linux, a systemd user unit, ``rosa-local.service``, kept while they are logged out where they
-  allow it (lingering), its arguments kept in ``~/.config/rosa-local/host.env``.
+  allow it (lingering), its arguments kept in ``~/.config/rosa-local/host.env``. What it runs, its
+  agents and all they start, holds at most ``MEMORY`` of the computer's memory together, and what is
+  killed at that ends alone, the service and its agents going on: an agent's commands and jobs are
+  killed before it (``rosa_local.isolation.FIRST``). An update's first start writes the unit as it
+  is now (``serve``).
 - On a Mac, a LaunchAgent, ``com.rosadelmar.rosa-local`` in ``~/Library/LaunchAgents``, its
   arguments in its file, which launchd starts again after any end in error: so it runs the
   package's ``rosa-local service serve``, which ends with 0 at the host's two ends that ask the
@@ -51,6 +55,8 @@ CACHE = Path("~/rosa-local/cache")
 # person installed, Homebrew's and /usr/local's, before the system's, as a lab's shell has them.
 _MAC_PATH = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 MAC = sys.platform == "darwin"
+# The most of the computer's memory that what a Linux service runs holds, the rest its person's.
+MEMORY = "80%"
 # What `launchctl bootstrap` ended with when the service was turned on from an agent's sandboxed
 # shell, where a terminal's worked.
 _SANDBOXED = 5
@@ -91,6 +97,8 @@ ExecStart={" ".join(start)} $ROSA_LOCAL_ARGUMENTS
 Restart=on-failure
 RestartSec=10
 RestartPreventExitStatus={host.UNPAIRED} {host.OUTDATED}
+MemoryMax={MEMORY}
+OOMPolicy=continue
 
 [Install]
 WantedBy=default.target
@@ -145,7 +153,15 @@ def agent(argv: list[str], start: list[str]) -> dict[str, Any]:
 def serve(argv: list[str]) -> None:
     """The host with ``argv``, as a Mac's agent and the releases' launcher run it: ending 0 where it
     ended asking its person for something (a refused key, an outdated rosa-local), since launchd
-    starts an agent again after any end in error and cannot be told which."""
+    starts an agent again after any end in error and cannot be told which. The unit the launcher
+    runs it in, where an older rosa-local wrote it, is first written as this one writes it, and
+    holds from then on."""
+    unit_file = UNITS.expanduser() / UNIT
+    if not MAC and launched() and unit_file.read_text() != (text := unit(program())):
+        unit_file.write_text(text)
+        _systemctl("daemon-reload", check=False)
+        # A reload holds a running unit to no limit of memory it did not start with.
+        _systemctl("set-property", "--runtime", UNIT, f"MemoryMax={MEMORY}", check=False)
     try:
         host.main(argv)
     except SystemExit as end:
