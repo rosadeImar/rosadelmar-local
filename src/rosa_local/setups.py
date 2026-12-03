@@ -21,12 +21,13 @@ setup`` and ``rosa-local doctor`` say the vendor's own sign-in of a row that is 
 
 A computer offers a row (``offered``), which its host says to the relay as its name, harness, model
 and effort and never its folder (``said``), where its harness is a program rosa-local runs and this
-computer has what a lab of it starts as there (``lacks``: on a person's computer the harness and its
-ACP adapter, ``adapter.on``; rosa-local lays none, so a person who has not installed them offers
-none of it) and a model it names is one its harness runs (``adapter.of``). A row that names a model
-and an effort, the machine's, offers that model at that effort alone, and one that names none, a
-person's, every model its harness runs (``runs``), which its run deals among (``serving``). The
-doctor says why a row is not offered (``Setup.unoffered``).
+computer has what a lab of it starts as (``lacks``: the harness and its ACP adapter,
+``adapter.on``; rosa-local lays none, so a person who has not installed them offers none of it,
+and on our machines a run's machine is given both at the run's pins) and a model it names is one
+its harness runs (``adapter.of``). A row that names a model and an effort, the machine's, offers
+that model at that effort alone, and one that names none, a person's, every model its harness runs
+(``runs``), which its run deals among (``serving``). The doctor says why a row is not offered
+(``Setup.unoffered``).
 
 A person's computer says one row more for each lab model (``rosa_local.models``) of each program
 it has whose own list it reads (``Adapter.listed``, with no model call), named by the model, on
@@ -104,10 +105,10 @@ class Setup:
         """The program its harness names, or None where rosa-local runs none by that command."""
         return next((each for each in adapter.programs() if each.command == self.harness), None)
 
-    def unoffered(self, room: bool) -> str | None:
+    def unoffered(self) -> str | None:
         """Why its computer does not offer this row, in words its person acts on, or None: among
-        them, that what a lab of its harness starts as there, in a ``room`` of ours or a person's
-        computer's own (``adapter.on``), is not on this computer (``lacks``)."""
+        them, that what a lab of its harness starts as (``adapter.on``) is not on this computer
+        (``lacks``)."""
         words = (self.name, self.harness, self.model, self.effort)
         if any(word is not None and not 0 < len(word) <= WORD for word in words):
             return f"a word of it is empty or longer than {WORD} characters"
@@ -116,21 +117,21 @@ class Setup:
             return (
                 f"its harness {self.harness} is no program this computer's service runs ({known})"
             )
-        if (lacked := lacks(adapter.on(self.program, room))) is not None:
+        if (lacked := lacks(adapter.on(self.program))) is not None:
             return lacked
         if self.model is not None and (runs := adapter.of(self.model)) is not self.program:
             return f"{self.model} runs on {runs.command}, not {self.harness}"
         return None
 
-    def unready(self, room: bool) -> str | None:
+    def unready(self) -> str | None:
         """Why its computer cannot run a lab on this row it offers now, in words its person acts on
         and never its folder, or None where it can: its folder holds no live login of what a lab
-        of its harness starts as there, in a ``room`` of ours or a person's computer's own
-        (``adapter.on``, ``signed_out``), or its program's own list says it does not run its model
+        of its harness starts as (``adapter.on``, ``signed_out``), or its program's own list says
+        it does not run its model
         (``why``). A row that names no folder runs on the model its service's environment names,
         and holds no login to check."""
         assert self.program is not None, "a row it offers is of a program rosa-local runs"
-        program = adapter.on(self.program, room)
+        program = adapter.on(self.program)
         return (None if self.folder is None else signed_out(program, self.folder)) or self.why
 
 
@@ -216,7 +217,7 @@ def listing(plain: Sequence[Setup], lists: Mapping[str, adapter.Listed]) -> tupl
     found = []
     for row in plain:
         program, listed = row.program, lists.get(row.harness)
-        if program is None or (listed is None and row.unready(False) is None):
+        if program is None or (listed is None and row.unready() is None):
             continue
         for model in models.MODELS.values():
             if model.state != models.LABS or adapter.of(model.name) is not program:
@@ -298,15 +299,14 @@ def read(path: Path) -> tuple[Setup, ...]:
     return tuple(rows)
 
 
-def offered(rows: Iterable[Setup], room: bool) -> tuple[Setup, ...]:
-    """The rows a computer offers now, its labs in a ``room`` of ours or not: of those its launch
-    can run, the first ``MOST``."""
-    return tuple(row for row in rows if row.unoffered(room) is None)[:MOST]
+def offered(rows: Iterable[Setup]) -> tuple[Setup, ...]:
+    """The rows a computer offers now: of those its launch can run, the first ``MOST``."""
+    return tuple(row for row in rows if row.unoffered() is None)[:MOST]
 
 
-def said(rows: Iterable[Setup], room: bool) -> list[dict[str, str | None]]:
+def said(rows: Iterable[Setup]) -> list[dict[str, str | None]]:
     """What a computer says of its setups: each row it offers, as it says it."""
-    return [row.said for row in offered(rows, room)]
+    return [row.said for row in offered(rows)]
 
 
 def word(rows: Iterable[Setup], room: bool) -> dict[str, Any]:
@@ -315,10 +315,10 @@ def word(rows: Iterable[Setup], room: bool) -> dict[str, Any]:
     whether it holds its labs in a ``room`` of ours; and, where it holds them in none, as a
     person's does, its logical CPUs and memory (``size``), which its labs share with its person and
     are told of, since no room of ours divides it among them."""
-    offering = offered(rows, room)
+    offering = offered(rows)
     return {
         "setups": [row.said for row in offering],
-        "unready": {row.name: why for row in offering if (why := row.unready(room)) is not None},
+        "unready": {row.name: why for row in offering if (why := row.unready()) is not None},
         "room": room,
         **({} if room else {"size": size()}),
     }

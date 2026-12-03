@@ -146,7 +146,6 @@ LOGIN = Login(
     file=".credentials.json",
     model="https://api.anthropic.com",
     hosts=("platform.claude.com:443",),
-    shapes=(r"sk-ant-o[ar]t01-[A-Za-z0-9_-]{80,}",),
     variable="CLAUDE_CONFIG_DIR",
     # The flow of its `/login` with no session around it, which writes the file. `setup-token`
     # saves nothing, and prints a token to set as CLAUDE_CODE_OAUTH_TOKEN, which none of ours may
@@ -1110,23 +1109,26 @@ def _request_differences(captured: list[dict[str, Any]], *, model: str, effort: 
 
 
 # What Claude Code provides, as the one record a session program is (``adapter.Adapter``).
-# Claude Code over ACP, which its labs on a person's computer start as while our machines run its
-# own launch (``Adapter.acp``): the ACP project's adapter, `claude-agent-acp` (0.114.0), which its
-# person installs beside Claude Code and which runs the Claude Code this computer has
-# (`CLAUDE_CODE_EXECUTABLE`, else its own), on the login of `CLAUDE_CONFIG_DIR`, in its mode with no
-# permission checks, its Bash tool's waits as its one launch sets them (``WAIT_MS``). It takes a
-# model's whole name, as it names it among its own. What keeps its person's own setup out is the
-# settings it opens a session with: none of the user's, the project's or the folder's; and what
-# gives a session no tools, none of Claude Code's own tools, its sub-agents (`Agent`) among them,
-# and no MCP server its folder names (`strictMcpConfig`, as its own launch's single-shot session
-# has `--strict-mcp-config`).
+# Claude Code over ACP, which its labs start as while the run's own sessions run its own launch
+# (``Adapter.acp``): the ACP project's adapter, `claude-agent-acp` (0.114.0), which its person
+# installs beside Claude Code, and a run's machine is given with it, and which runs the Claude Code
+# this computer has (`CLAUDE_CODE_EXECUTABLE`, else its own), on the login of `CLAUDE_CONFIG_DIR`,
+# in its mode with no permission checks, its Bash tool's waits as its one launch sets them
+# (``WAIT_MS``). It takes a model's whole name, as it names it among its own. What keeps its
+# person's own setup out is the settings it opens a session with: none of the user's, the project's
+# or the folder's, and no MCP server but those its client gives it (`strictMcpConfig`), since those
+# connected to their claude.ai account are no settings' (Slack, Notion, a calendar); and what gives
+# a session no tools, none of Claude Code's own tools, its sub-agents (`Agent`) among them, and no
+# such server either, as its own launch's single-shot session has `--strict-mcp-config`.
 ACP = acp.Harness(
     name=NAME,
     command="claude-agent-acp",
     serve=(),
     prefix="",
     login=LOGIN,
-    ignored=acp.Ignored(meta={"claudeCode": {"options": {"settingSources": []}}}),
+    ignored=acp.Ignored(
+        meta={"claudeCode": {"options": {"settingSources": [], "strictMcpConfig": True}}}
+    ),
     mode="bypassPermissions",
     asking="default",
     toolless=acp.Ignored(meta={"claudeCode": {"options": {"tools": [], "strictMcpConfig": True}}}),

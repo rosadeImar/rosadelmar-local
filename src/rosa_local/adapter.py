@@ -64,8 +64,7 @@ class Login:
     """A person's login to a program, which its sessions in one home share (``Session.home``): its
     file in that home, which the program writes by a rename and of ours only ``ends`` reads, for
     the end it stores; the base URL of the model the program calls on it; the hosts, each
-    ``host:port``, its sign-in and refresh reach beside the model's; the shape of each of its
-    tokens, a regular expression, which what leaves a person's computer is masked by; the variable
+    ``host:port``, its sign-in and refresh reach beside the model's; the variable
     of the program's environment that names its home to it; the arguments of its vendor's own
     sign-in, which writes the file in the home that variable names and its person runs; for a
     program that keeps its login on a Mac in the Keychain in place of the file, the service it is
@@ -87,7 +86,6 @@ class Login:
     file: str
     model: str
     hosts: tuple[str, ...]
-    shapes: tuple[str, ...]
     variable: str
     sign_in: tuple[str, ...]
     keychain: str | None = None
@@ -168,13 +166,6 @@ class Listed:
     version: str
     models: Mapping[str, str | None]
     scope: str
-
-
-# A JWT's shape, which a program's tokens that are JWTs are masked by: its header and claims are
-# each JSON, whose base64url begins `eyJ`, at the start of a run, so that neither words that hold
-# `eyJ` (surveyJan.2026.csv) nor a long run's backtracking match; the literal first, so that
-# Python's search for it stays fast.
-JWT = r"eyJ(?<![A-Za-z0-9_-]eyJ)[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}"
 
 
 def version(text: str) -> str | None:
@@ -315,8 +306,9 @@ class Adapter:
     # which a computer needs too; None for one that is its own program.
     install: str | None = None
     harness: str | None = None
-    # The record its labs on a person's computer start as, unwalled, while our machines run its own
-    # launch: its harness through its ACP adapter (``on``); None where it is the one.
+    # The record its labs start as, on our machines and a person's computer alike, while the run's
+    # own sessions run its own launch: its harness through its ACP adapter (``on``); None where it
+    # is the one.
     acp: Adapter | None = None
 
 
@@ -370,15 +362,15 @@ def harness_file(name: str) -> Adapter | None:
     )
 
 
-def on(program: Adapter, walled: bool) -> Adapter:
-    """The record a lab of ``program`` starts as: on a person's computer, unwalled, its ACP record
-    where it has one (``Adapter.acp``), else its own."""
-    return program if walled or program.acp is None else program.acp
+def on(program: Adapter) -> Adapter:
+    """The record a lab of ``program`` starts as, walled on our machines or on a person's computer:
+    its ACP record where it has one (``Adapter.acp``), else its own."""
+    return program if program.acp is None else program.acp
 
 
 def every() -> tuple[Adapter, ...]:
-    """Every record a session may run on: each program's, and the ACP record its labs on a
-    person's computer start as (``on``)."""
+    """Every record a session may run on: each program's, and the ACP record its labs start as
+    (``on``)."""
     return tuple(
         dict.fromkeys(
             record
@@ -462,7 +454,6 @@ def reading(name: str) -> Adapter:
 
 
 __all__ = [
-    "JWT",
     "Adapter",
     "Listed",
     "Login",

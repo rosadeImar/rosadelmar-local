@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Any
 
 from rosa_local import lab_cli, session_program, site
-from rosa_local.adapter import JWT, Adapter, Login, found, harness_of
+from rosa_local.adapter import Adapter, Login, found, harness_of
 from rosa_local.reading import jsonl_records
 from runtime._json import json
 
@@ -310,17 +310,19 @@ def decode(records, *, source, state=None):
     it, and a shell's command, an edit's patch and each lab verb a command ran beside that; one
     still running when its turn's answer comes is a call with no reply. A turn's usage is its
     prompt's answer's, summed over its requests (``summed``); what its context holds, as each
-    ``usage_update`` says it, is a ``window``. ``state`` keeps what that takes between reads of a
-    file as it grows: the message in chunks, the calls not ended, the model and effort the session
-    was set to, its folder and the prompts not yet answered. A whole read (no ``state``) gives its
-    last message at its end."""
+    ``usage_update`` says it, is a ``window``. A message still in chunks at that answer waits for
+    the client's next line, and is none where the client failed the turn on it (an agent that says
+    its error as its model's last words, ``Harness.fails``). ``state`` keeps what that takes
+    between reads of a file as it grows: the message in chunks or waiting, the calls not ended,
+    the model and effort the session was set to, its folder and the prompts not yet answered. A
+    whole read (no ``state``) gives its last message at its end."""
     whole = state is None
     state = {} if state is None else state
     calls: dict[str, dict[str, Any]] = state.setdefault("calls", {})
     prompts: set[Any] = state.setdefault("prompts", set())
 
-    def flush():
-        chunk = state.pop("chunk", None)
+    def flush(held: str = "chunk"):
+        chunk = state.pop(held, None)
         if chunk is None:
             return
         kind, base, texts = chunk
@@ -405,6 +407,18 @@ def decode(records, *, source, state=None):
         kind = update.get("sessionUpdate")
         chunked = kind in ("agent_message_chunk", "agent_thought_chunk", "user_message_chunk")
         chunk = state.get("chunk")
+        said = state.get("said")
+        if said is not None:
+            # A turn's last words, held from its answer until the client says how it ended: those
+            # it failed the turn on (``Harness.fails``) are its agent's error, not its model's.
+            error = row.get("error") if origin == "rosa-local" else None
+            if isinstance(error, Mapping) and "".join(said[2]).strip() == error.get("message"):
+                state.pop("said")
+            else:
+                yield from flush("said")
+        answer = origin == "agent" and method is None and message.get("id") in prompts
+        if answer and chunk is not None and chunk[0] == "agent_message_chunk":
+            state["said"], chunk = state.pop("chunk"), None
         if not chunked or chunk is None or chunk[0] != kind:
             yield from flush()
         if origin == "rosa-local":
@@ -488,7 +502,7 @@ def decode(records, *, source, state=None):
             }
         elif kind is not None and kind not in _QUIET:
             yield {**base, "kind": "unread", "what": f"session/update {kind}"}
-        elif origin == "agent" and method is None and message.get("id") in prompts:
+        elif answer:
             prompts.discard(message.get("id"))
             for identity in list(calls):
                 yield from ended(calls.pop(identity), base)
@@ -506,6 +520,7 @@ def decode(records, *, source, state=None):
                 }
     if whole:
         yield from flush()
+        yield from flush("said")
         # A call its turn's cut left unanswered is a call, with no reply.
         for identity in list(calls):
             yield from ended(calls.pop(identity), base)
@@ -751,9 +766,10 @@ def adapter(row: Harness):
             "PATH": f"{Path(agent).parent}:{session_program.system_path(None)}",
             "HOME": str(private / "home"),
             "TMPDIR": str(private),
+            # The folder named, unless what was laid to call its provider names its harness's own.
+            **row.login.named(folder),
             **provided,
             **own,
-            **row.login.named(folder),
         }
         return command, environment
 
@@ -862,7 +878,6 @@ CURSOR = Harness(
         file="cursor/auth.json",
         model="https://api2.cursor.sh",
         hosts=("api2.cursor.sh:443", "cursor.com:443"),
-        shapes=(JWT,),
         variable="XDG_CONFIG_HOME",
         sign_in=("login",),
         keychain="cursor-access-token",
@@ -927,9 +942,6 @@ OPENCODE = Harness(
         model="https://opencode.ai/inference/systemone/v1",
         # Its Console, which its own sign-in and its refresh reach.
         hosts=("opencode.ai:443",),
-        # The access token of its ChatGPT sign-in, at auth.openai.com as Codex's. The tokens of its
-        # Console's sign-in are of a shape not yet seen.
-        shapes=(JWT,),
         variable="XDG_DATA_HOME",
         sign_in=("auth", "login"),
         default=".local/share",

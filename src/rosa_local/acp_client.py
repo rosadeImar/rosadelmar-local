@@ -8,7 +8,8 @@ a line. The client reads the turn's message on stdin and starts the agent as its
 environment it was given, in the folder it was started in, or the one ``--cwd`` names. It says
 ``initialize``, offering no file system and no terminal of its own, so the agent runs its own tools;
 opens a session (``session/new``), or goes on with the one ``--thread`` names (``session/resume``,
-else ``session/load``, whose replay of the session's history it leaves out of the record), opened
+else ``session/load``; a replay of the session's history, which a load gives and some agents give as
+they resume, it leaves out of the record), opened
 with ``--meta`` where given (what an agent takes beside ACP's own: Claude Code's settings kept out),
 with the MCP servers ``--mcp`` gives, as ACP's ``mcpServers`` has them (the oversight's look's grade
 tools), and with the text of ``--system-prompt`` as its system prompt where the agent takes one
@@ -28,13 +29,14 @@ session's, refuses every one, so that no tool it asks for runs. A turn whose age
 answered with its model's last words those ``--fails`` names failed: an agent that says its error so
 (codex-acp's provider's refusal).
 
-Each message of the turn but a load's replay is one line of the session's record,
+Each message of the turn but such a replay is one line of the session's record,
 ``FOLDER/<session id>.jsonl``, beside the client's own lines (the agent it reached, the folder, the
-model and effort it set, why it failed). On stdout, which its session keeps as ``events.jsonl``, it
-says the session it ran and how the turn ended. It exits 0 when the agent answered the message, and
-1 when it refused it, failed, ended its turn on a call the client refused, or ended before it
-answered. In a lab's room it runs on the base of this process's Python, which holds none of its
-environment's packages, so it imports the standard library alone, as ``lab_cli`` does.
+model and effort it set, how the turn ended or why it failed). On stdout, which its session keeps
+as ``events.jsonl``, it says the session it ran and how the turn ended. It exits 0 when the agent
+answered the message, and 1 when it refused it, failed, ended its turn on a call the client
+refused, or ended before it answered. In a lab's room it runs on the base of this process's
+Python, which holds none of its environment's packages, so it imports the standard library alone,
+as ``lab_cli`` does.
 """
 
 from __future__ import annotations
@@ -66,6 +68,17 @@ _SAID = 400
 _MODEL = ("model", ("model",))
 _EFFORT = ("thought_level", ("effort", "reasoning_effort", "thought_level"))
 _MODE = ("mode", ("mode",))
+# The updates that are a session's history, which a replay of it repeats; any other says where the
+# session stands now (its context, its modes).
+_HISTORY = frozenset(
+    {
+        "user_message_chunk",
+        "agent_message_chunk",
+        "agent_thought_chunk",
+        "tool_call",
+        "tool_call_update",
+    }
+)
 
 
 class _Ended(Exception):
@@ -101,7 +114,7 @@ def _say(event: Mapping[str, Any]) -> None:
 
 class _Connection:
     """An agent's JSON-RPC on its stdin and stdout, each message one line of the session's record,
-    held until the record's path is known (``named``), and a load's replay left out; every
+    held until the record's path is known (``named``), and a replay of its history left out; every
     permission the agent asks granted, or, ``refusing``, refused."""
 
     def __init__(self, process: subprocess.Popen[bytes], refusing: bool = False):
@@ -168,10 +181,12 @@ class _Connection:
             if not isinstance(message, dict):
                 continue
             method = message.get("method")
-            if not (self.replaying and method == "session/update"):
+            params = message.get("params") or {}
+            update = params.get("update") or {} if method == "session/update" else {}
+            if not (self.replaying and update.get("sessionUpdate") in _HISTORY):
                 self.keep({"from": "agent", "message": message})
                 if method == "session/update":
-                    self._heard(message.get("params") or {})
+                    self._heard(params)
             if method is None:
                 answer = self.waiting.pop(message.get("id"), None)
                 if answer is not None:
@@ -398,13 +413,14 @@ def main(argv: Sequence[str]) -> int:
         else:
             session = args.thread
             if sessions.get("resume") is not None:
-                opened = connection.call("session/resume", {**opening, "sessionId": session})
+                method = "session/resume"
             elif capabilities.get("loadSession"):
-                connection.replaying = True
-                opened = connection.call("session/load", {**opening, "sessionId": session})
-                connection.replaying = False
+                method = "session/load"
             else:
                 raise _Refused({"message": "it cannot go on with a session"})
+            connection.replaying = True
+            opened = connection.call(method, {**opening, "sessionId": session})
+            connection.replaying = False
         connection.named(args.record / f"{session}.jsonl")
         _say({"type": "thread", "id": session})
         held = {
@@ -435,6 +451,7 @@ def main(argv: Sequence[str]) -> int:
         failed = _failed(connection.said, args.fails) if stop == "end_turn" else None
         if failed is not None:
             raise _Refused(failed)
+        connection.keep({"from": "rosa-local", "end": stop})
         _say({"type": "end", "stop": stop})
         return 0
     except _Refused as refused:

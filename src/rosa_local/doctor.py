@@ -213,7 +213,7 @@ def check(key: Path, home: Path, service: bool = False) -> Report:
             f"setups.toml is retired: the run sets each agent's model and effort; delete {file}",
         )
         return report
-    if not any(row.unoffered(False) is None and row.unready(False) is None for row in offering):
+    if not any(row.unoffered() is None and row.unready() is None for row in offering):
         names = {name for name, _ in signed}
         lacking = [row for row in rows if row.name in names]
         report.fail("runnable", UNRUNNABLE, *_unrunnable(lacking))
@@ -249,7 +249,7 @@ def _unsigned(rows: tuple[setups.Setup, ...]) -> tuple[str, str]:
         steps = [setups.signing_in(row.program, row.folder)]
         if not installed:
             # What a lab of it here needs: its harness, and its ACP adapter where it runs on one.
-            here = adapter.on(row.program, False)
+            here = adapter.on(row.program)
             steps[:0] = [line for _, _, line in setups.needs(here) if line]
         label = f"{row.program.name}:" if width else ""
         lines += [f"  {(label if n == 0 else ''):<{width}}{step}" for n, step in enumerate(steps)]
@@ -271,13 +271,13 @@ def _unrunnable(rows: list[setups.Setup]) -> tuple[str, str]:
     each lacks to run one here, its harness's ACP adapter among it."""
     lines, why = [], []
     for row in rows:
-        here = adapter.on(row.program, False)
+        here = adapter.on(row.program)
         lines += [
             f"  {install}"
             for _, part, install in setups.needs(here)
             if install and adapter.found(part) is None
         ]
-        why.append(f"{row.name}: {row.unoffered(False) or row.unready(False)}")
+        why.append(f"{row.name}: {row.unoffered() or row.unready()}")
     action = "install what is missing, then run `rosadelmar computer setup` again:"
     return "\n".join([action, *lines]), "no agent can run here yet: " + "; ".join(why)
 
@@ -290,15 +290,12 @@ def _either(names: list[str], word: str) -> str:
 def _offered(rows: tuple[setups.Setup, ...]) -> tuple[bool, str]:
     """Whether the computer offers every one of its setups and can run an agent on each now; those
     it can, why each other it offers cannot now, and why each other is not offered."""
-    offered = setups.offered(rows, False)
-    # The doctor runs on a person's computer, whose labs it holds in no room of ours.
-    unready = {row.name: why for row in offered if (why := row.unready(False)) is not None}
+    offered = setups.offered(rows)
+    unready = {row.name: why for row in offered if (why := row.unready()) is not None}
     ready = [row.name for row in offered if row.name not in unready]
     said = [f"ready: {', '.join(ready) or 'none'}"]
     # The rows of one why together: a program not signed in, or not here, and each of its models.
-    unoffered = {
-        row.name: f"not offered: {row.unoffered(False)}" for row in rows if row not in offered
-    }
+    unoffered = {row.name: f"not offered: {row.unoffered()}" for row in rows if row not in offered}
     alike: dict[str, list[str]] = {}
     for name, why in {**unready, **unoffered}.items():
         alike.setdefault(why, []).append(name)

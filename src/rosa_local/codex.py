@@ -21,6 +21,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import tomllib
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from functools import cache
@@ -29,7 +30,7 @@ from pathlib import Path
 from typing import Any
 
 from rosa_local import acp, lab_cli
-from rosa_local.adapter import JWT, Adapter, Listed, Login, Script, Words, found, version
+from rosa_local.adapter import Adapter, Listed, Login, Script, Words, found, version
 from rosa_local.reading import jsonl_records
 from rosa_local.session_program import (
     Session,
@@ -91,8 +92,6 @@ SHELL = (
     "GIT_PAGER",
     "LANG",
     "LC_ALL",
-    # Its provider's key, where its one launch runs on a folder laid to call one.
-    "LLM_API_KEY",
     "NO_COLOR",
     "PAGER",
     "TERM",
@@ -129,7 +128,6 @@ LOGIN = Login(
     file="auth.json",
     model="https://chatgpt.com/backend-api/codex",
     hosts=("auth.openai.com:443",),
-    shapes=(JWT, r"rt\.1\.[A-Za-z0-9_-]{150,}"),
     variable="CODEX_HOME",
     # By a code its person enters on another device, which needs no browser here.
     sign_in=("login", "--device-auth"),
@@ -1184,21 +1182,34 @@ def _request_differences(captured: list[dict[str, Any]], *, model: str, effort: 
 
 
 # What Codex provides, as the one record a session program is (``adapter.Adapter``).
-# Codex over ACP, which its labs on a person's computer start as while our machines run its own
-# launch (``Adapter.acp``): the ACP project's adapter, `codex-acp` (2.13.0), which its person
-# installs beside Codex and which runs the Codex this computer has (`CODEX_PATH`, else its own), on
-# the login in `CODEX_HOME`, in its mode with no approvals and no sandbox. It gives Codex the
-# session's configuration it is started with (`CODEX_CONFIG`, ``_configured``).
+# Codex over ACP, which its labs start as while the run's own sessions run its own launch
+# (``Adapter.acp``): the ACP project's adapter, `codex-acp` (2.13.0), which its person installs
+# beside Codex, and a run's machine is given with it, and which runs the Codex this computer has
+# (`CODEX_PATH`, else its own), on the login in `CODEX_HOME`, in its mode with no approvals and no
+# sandbox. It gives Codex the session's configuration it is started with (`CODEX_CONFIG`,
+# ``_configured``).
+def _servers() -> dict[str, dict[str, bool]]:
+    """Each MCP server its person set up in their own Codex folder, off by its name."""
+    assert LOGIN.default is not None
+    try:
+        held = (Path.home() / LOGIN.default / "config.toml").read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return {}
+    return {name: {"enabled": False} for name in tomllib.loads(held).get("mcp_servers", {})}
+
+
 def _configured(
     model: str | None, effort: str | None, persons: bool, tools: bool, directory: Path
 ) -> dict[str, str]:
     """What `codex-acp` gives each session of Codex: the model and effort it runs at, which a
     session it goes on with must resume at, as Codex resolves them again as it resumes one and warns
     in its reply where they differ; on its person's own folder, the features of what keeps their
-    setup out (``IGNORED``), since the `app-server` it starts takes no `--ignore-user-config`; and
-    to a session with no tools, none (``_NO_TOOLS``), its model's entry of this computer's Codex
-    catalog with none laid in its folder (``_SINGLE_SHOT_ENTRY``), as a single-shot session of
-    Codex's own launch has them."""
+    setup out (``IGNORED``) and each MCP server they set up there off (``_servers``), since the
+    `app-server` it starts takes no `--ignore-user-config`, and adds what it is given to what their
+    file holds; and to a session with no tools, none (``_NO_TOOLS``), its model's entry of this
+    computer's Codex catalog with none laid in its folder (``_SINGLE_SHOT_ENTRY``), as a single-shot
+    session of Codex's own launch has them. Its shell inherits all but its provider's key
+    (``provided``), as Codex's own launch of a lab gives its shell none of it."""
     features = {
         **(
             {name: False for flag, name in itertools.pairwise(IGNORED) if flag == "--disable"}
@@ -1220,8 +1231,10 @@ def _configured(
             else {**_NO_TOOLS, "model_catalog_json": str(directory / "model-catalog.json")}
         ),
         **({"features": features} if features else {}),
+        **({"mcp_servers": _servers()} if persons else {}),
+        "shell_environment_policy": {"exclude": ["LLM_API_KEY"]},
     }
-    return {"CODEX_CONFIG": json.dumps(config)} if config else {}
+    return {"CODEX_CONFIG": json.dumps(config)}
 
 
 ACP = acp.Harness(

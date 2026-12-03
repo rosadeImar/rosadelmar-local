@@ -476,13 +476,14 @@ def record(session: Session, ended: Ended) -> Record:
 
 def program_of(session: Session) -> adapter.Adapter:
     """The program that carries ``session``: the harness its setup names, else the one that runs its
-    model (``adapter.of``), as a lab of it starts where it runs (``adapter.on``): on a person's
-    computer, through its ACP adapter where it has one."""
+    model (``adapter.of``). A lab starts through its ACP adapter where its program has one
+    (``adapter.on``), walled or not; the run's own sessions, one with no lab and the look (a lab
+    with a grader), start as its program's own launch writes them until the ACP plan's phase 4."""
     if session.harness is not None:
         program = next(each for each in adapter.programs() if each.command == session.harness)
     else:
         program = adapter.of(session.model or "")
-    return adapter.on(program, session.lab is None or session.lab.walled)
+    return program if session.lab is None or session.lab.grader else adapter.on(program)
 
 
 def first_message(charter: str, brief: str, prompt: str) -> str:
